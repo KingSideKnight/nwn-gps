@@ -729,7 +729,7 @@ class InGame:
             key = ("picker", self.picker.query, self.picker.sel, len(self.picker.results),
                    bool(self.picker.naming), self.picker.confirm)
         else:
-            key = (full, data, full and self.store.places_version(), self.pin_labels, full and self.fullmap_r and self.fullmap_r.view_key(), toast, self.inbox_n, snap.state, snap.area, len(self.pois),
+            key = (full, data, full and self.store.places_version(), self.pin_labels, full and self.fullmap_r and self.fullmap_r.view_key(), toast, self.inbox_n, snap.state, snap.note, snap.area, len(self.pois),
                    tuple(round(v * 2) for v in snap.pos[:2]) if snap.pos else None,
                    tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
                    (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None,

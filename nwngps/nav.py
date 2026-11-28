@@ -21,6 +21,18 @@ def bearing(dx, dy):
     return (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
 
 
+STATE_TEXT = {"NO_GAME": "Waiting for the game...", "MENU": "In menus", "LOADING": "Loading..."}
+
+
+def state_text(snap, default=""):
+    """What to say while there's no position to show."""
+    if snap is None:
+        return default
+    if snap.state == "LOADING" and getattr(snap, "note", None) == "locating":
+        return "Finding your character..."
+    return STATE_TEXT.get(snap.state, default)
+
+
 def compass(deg):
     return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int((deg + 22.5) // 45) % 8]
 
@@ -146,7 +158,7 @@ class Navigator:
     def update(self, snap):
         g = Guidance("WAITING", dest_name=self.dest["name"])
         if snap.state != "IN_GAME":
-            g.line1 = {"NO_GAME": "Game not running", "MENU": "In menus", "LOADING": "Loading..."}.get(snap.state, "")
+            g.line1 = "Game not running" if snap.state == "NO_GAME" else state_text(snap)
             return g
         if self.plan is None or snap.area != self.plan_area or time.time() - self.plan_t > REPLAN_EVERY:
             self._replan(snap)

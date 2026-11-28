@@ -10,6 +10,7 @@ States:
 `Session.poll()` returns a Snapshot; call it a few times a second.
 """
 import struct
+import threading
 import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -38,6 +39,7 @@ class Snapshot:
     facing: tuple = None
     area_ptr: int = None
     nwsync: str = None       # the server's NWSync URL (where its custom content comes from)
+    note: str = None         # while LOADING: what we're waiting for, if it's us (see nav.state_text)
 
 
 def find_export(mem, name):
@@ -80,6 +82,11 @@ def world_from(nwsync_url, module_name):
     return (module_name or "unknown").lower()
 
 
+class _Search:
+    def __init__(self, mem):
+        self.mem, self.table, self.done, self.close_mem = mem, None, False, False
+
+
 class Session:
     def __init__(self, log=print):
         self.log = log
@@ -88,6 +95,8 @@ class Session:
         self.table_area = None
         self.next_locate = 0.0
         self.state = None
+        self.lock = threading.Lock()
+        self.search = None           # the background search for the object table (a _Search)
 
     # --- attach / detach --------------------------------------------------
     def _attach(self):
@@ -115,8 +124,14 @@ class Session:
 
     def _detach(self):
         if self.mem:
-            self.mem.close()
+            with self.lock:
+                search, self.search = self.search, None
+                if search and not search.done:
+                    search.close_mem = True              # still reading: it closes the handle
+                else:
+                    self.mem.close()
         self.mem, self.table = None, None
+        self.known_bases = []
 
     def close(self):
         self._detach()
@@ -133,26 +148,67 @@ class Session:
             p = m.u64(p + off) if p else None
         return p
 
+    def _creature(self, table, pid):
+        cre = table.lookup(pid) if table and pid else None
+        return cre if cre and self.mem.u64(cre) == self.vt["CNWCCreature"] else None
+
     def _player(self, inn, area):
-        """Our creature, via the player id and the object table."""
+        """Our creature, via the player id and the object table. The table moves on a server
+        transfer or relog; finding it again takes a scan of the game's memory (~10 s), which
+        runs in the background so the GPS keeps drawing meanwhile."""
         m = self.mem
         pid = m.u32(inn + L.INTERNAL_PLAYER_ID)
         if self.table:
-            cre = self.table.lookup(pid) if pid else None
-            if cre and m.u64(cre) == self.vt["CNWCCreature"]:
+            cre = self._creature(self.table, pid)
+            if cre:
                 return cre
-            if self.table.coverage(objects.area_ids(m, area)) < 0.8:
-                self.table = None            # table moved (relog / reconnect)
-        if not self.table and time.time() >= self.next_locate:
-            self.table = objects.ObjectTable.locate(m, area, log=self.log)
-            # back off 5 s, 10 s, 20 s ... up to 60 s while it keeps failing
-            self.locate_fails = 0 if self.table else getattr(self, "locate_fails", 0) + 1
-            self.next_locate = time.time() + min(60.0, 5.0 * 2 ** max(0, self.locate_fails - 1))
-            if self.table:
-                cre = self.table.lookup(pid) if pid else None
-                if cre and m.u64(cre) == self.vt["CNWCCreature"]:
-                    return cre
-        return None
+            if not self.table.plausible(objects.area_ids(m, area), pid):
+                self.log("object table moved (server transfer or relog)")
+                self.known_bases = getattr(self, "known_bases", []) + [self.table.base]
+                self.table = None
+        if not self.table:
+            self._collect_locate()
+        if not self.table:
+            for base in reversed(getattr(self, "known_bases", [])[-4:]):   # a table seen before: instant
+                t = objects.ObjectTable(m, base)
+                if self._creature(t, pid) and t.plausible(objects.area_ids(m, area), pid):
+                    self.log(f"object table back at 0x{base:x}")
+                    self.table = t
+                    break
+        if not self.table:
+            if self.search is None and time.time() >= self.next_locate:
+                self.search = _Search(m)
+                threading.Thread(target=self._locate, args=(self.search, area, pid),
+                                 name="locate", daemon=True).start()
+            return None
+        return self._creature(self.table, pid)
+
+    def _locate(self, search, area, pid):
+        try:
+            table = objects.ObjectTable.locate(search.mem, area, player_id=pid, log=self.log)
+        except Exception as e:                       # a half-loaded area, or the game closing
+            self.log(f"object table search failed: {e!r}")
+            table = None
+        with self.lock:
+            search.table, search.done = table, True
+            if search.close_mem:                     # detached meanwhile: close it now we're done
+                search.mem.close()
+
+    def _collect_locate(self):
+        """Take the result of a finished background search, if any."""
+        with self.lock:
+            search = self.search
+            if search is None or not search.done:
+                return
+            self.search = None
+        self.table = search.table
+        # back off 5 s, 10 s, 20 s ... up to 30 s while it keeps failing
+        self.locate_fails = 0 if self.table else getattr(self, "locate_fails", 0) + 1
+        self.next_locate = time.time() + min(30.0, 5.0 * 2 ** max(0, self.locate_fails - 1))
+
+    @property
+    def locating(self):
+        return self.search is not None
 
     def _read(self):
         m = self.mem
@@ -176,6 +232,8 @@ class Session:
         s.size = (m.u32(area + L.AREA_WIDTH), m.u32(area + L.AREA_HEIGHT))
         cre = self._player(inn, area)
         if not cre or m.u64(cre + L.OBJ_AREA) != area:
+            if self.locating:
+                s.note = "locating"
             return s
         b = m.read(cre + L.OBJ_POS, 24)
         if not b:

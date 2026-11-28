@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .nav import compass
+from .nav import compass, state_text
 
 W, H = 320, 566
 LEGEND_Y = H - 78          # hotkey legend rows
@@ -339,8 +339,7 @@ def render(snap, g, pois, area_size=None, map_img=None, toast=None, inbox=0, pan
     else:
         _title(d, snap.area_name or snap.area if snap and snap.state == "IN_GAME" else None)
     if snap is None or snap.state != "IN_GAME":
-        msg = {"NO_GAME": "Waiting for the game...", "MENU": "In menus", "LOADING": "Loading..."}.get(
-            snap.state if snap else "", "Starting...")
+        msg = state_text(snap, "Starting...")
         _text(d, W / 2, 90, msg, 12, DIM, anchor="mm")
         return img.resize((W, H), Image.LANCZOS)
     if g:

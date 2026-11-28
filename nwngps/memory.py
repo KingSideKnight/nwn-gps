@@ -191,6 +191,38 @@ class GameMemory:
                             i = data.find(p, i + 1)
                 pos += n
 
+    def scan_ptrs(self, targets, private_only=True, chunk=16 << 20):
+        """Yield (address, value) for every 8-byte-aligned word equal to one of `targets`
+        (pointer values), reading memory once however many targets there are."""
+        want = sorted({int(t) for t in targets})
+        if not want:
+            return
+        try:
+            import numpy as np
+        except ImportError:
+            np = None
+        pats = {struct.pack("<Q", t): t for t in want}
+        if np is not None:
+            want = np.array(want, dtype="<u8")      # same type as the words (no float promotion)
+        for base, size in self.regions(private_only):
+            pos = 0
+            while pos < size:
+                n = min(chunk, size - pos)
+                data = self.read(base + pos, n)
+                if data:
+                    if np is not None:
+                        words = np.frombuffer(data, dtype="<u8", count=len(data) // 8)
+                        for i in np.flatnonzero(np.isin(words, want)).tolist():
+                            yield base + pos + i * 8, int(words[i])
+                    else:
+                        for p, t in pats.items():
+                            i = data.find(p)
+                            while i >= 0:
+                                if i % 8 == 0:
+                                    yield base + pos + i, t
+                                i = data.find(p, i + 1)
+                pos += n
+
     def scan(self, pattern, private_only=True, align=1, chunk=16 << 20):
         """Yield addresses where `pattern` (bytes) occurs."""
         plen = len(pattern)

@@ -41,7 +41,7 @@ def current_position():
     from .session import IN_GAME, Session
     s = Session(log=lambda *a: None)
     try:
-        for _ in range(40):                 # up to ~10 s (object table locate on first call)
+        for _ in range(120):                # up to ~30 s (finding the object table on first call)
             snap = s.poll()
             if snap.state == IN_GAME:
                 return snap.area, snap.pos

@@ -24,7 +24,7 @@ from . import config, maps, walkmesh
 from .db import DATA_DIR, Store, db_name
 from .fullmap import FullMap, _text, fit_text
 from .hud import read_target, resolve_target, set_target
-from .nav import Navigator, compass
+from .nav import Navigator, compass, state_text
 from .panel import _arrow
 from .session import IN_GAME, UNSUPPORTED, Session
 
@@ -37,7 +37,6 @@ SETTINGS_EVERY = 1.0        # seconds between looks at settings.json
 BG, BAR_BG = (10, 13, 16, 255), (16, 22, 28, 255)
 FG, DIM, ROUTE, GOLD = (232, 238, 242, 255), (125, 138, 148, 255), (76, 217, 100, 255), (242, 201, 76, 255)
 HINT = "click a place to go there    drag to look around    mouse wheel to zoom"
-STATE_TEXT = {"NO_GAME": "Waiting for the game...", "MENU": "In menus", "LOADING": "Loading..."}
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 GWL_EXSTYLE = -20
@@ -316,8 +315,8 @@ class Worker(threading.Thread):
                 size, "This game version isn't supported yet", "NWN GPS refuses unknown game builds to stay safe"))
         if snap.state != IN_GAME:
             self.handle_inputs(snap)          # settings changes; map input waits for a map
-            return self.show((snap.state, size, self.window_key), lambda: message_frame(
-                size, STATE_TEXT.get(snap.state, "Starting..."), f"Map window  ·  {self.window_key} in the game turns it off"))
+            return self.show((snap.state, snap.note, size, self.window_key), lambda: message_frame(
+                size, state_text(snap, "Starting..."), f"Map window  ·  {self.window_key} in the game turns it off"))
         if snap.nwsync and not self.nwsync_host:
             from urllib.parse import urlparse
             self.nwsync_host = urlparse(snap.nwsync).hostname

@@ -1,7 +1,13 @@
 """Enumerate the objects of the current area (map pins, doors) without full scans."""
 import struct
+import time
 
 from . import layout as L
+
+# Share of the area's objects a table must resolve to be the live one. A wrong base can still
+# resolve one object (another pointer to its hash node), but next to none of the rest.
+MIN_SHARE_WITH_PLAYER = 0.05  # it knows us: a little of the area is enough (most may be out of view)
+MIN_SHARE = 0.5               # it doesn't (e.g. no player id yet)
 
 
 class ObjectTable:
@@ -22,43 +28,81 @@ class ObjectTable:
         return None
 
     @classmethod
-    def locate(cls, mem, area, log=print, max_candidates=4):
-        """Find the table from any live object of `area` (door, placeable or creature):
-        scan for their vtables, then for a pointer to one of them; that pointer lives in
-        a hash node whose bucket reveals the table base. A few seconds; done once per
-        session or after a reconnect."""
+    def locate(cls, mem, area, player_id=None, log=print, max_candidates=24):
+        """Find the table from live objects of `area` (doors, placeables, creatures): one pass
+        for their vtables, one for pointers to them (the table's hash nodes), one for pointers
+        to those nodes (the buckets, which give the table base). Three reads of memory,
+        whatever the number of candidates.
+
+        The area's id list also holds objects the client has dropped from its table (out of
+        view), so no single object is trusted: our own creature (player_id) is always there and
+        goes first, and a table is accepted only if it resolves a fair share of the area."""
         kinds = ("CNWCDoor", "CNWCPlaceable", "CNWCCreature")
-        pats = [struct.pack("<Q", mem.base + L.VTABLES[k]) for k in kinds]
         ids = set(area_ids(mem, area))
+        if player_id:
+            ids.add(player_id)
         if not ids:
             return None
         log("locating object table (one-time scan)...")
-        candidates = []
-        for _, obj in mem.scan_many(pats):
-            if mem.u64(obj + L.OBJ_AREA) == area and mem.u32(obj + L.OBJ_ID) in ids:
-                candidates.append(obj)
-                if len(candidates) >= max_candidates:
-                    break
+        t0 = time.time()
+        player, others = None, []
+        for obj, _vt in mem.scan_ptrs(mem.base + L.VTABLES[k] for k in kinds):
+            if mem.u64(obj + L.OBJ_AREA) != area:
+                continue
+            oid = mem.u32(obj + L.OBJ_ID)
+            if oid is None or oid not in ids:
+                continue
+            if oid == player_id and player is None:
+                player = obj
+            elif len(others) < max_candidates:
+                others.append(obj)
+            if player is not None and len(others) >= max_candidates:
+                break
+        candidates = ([player] if player else []) + others
+        keys = {}
         for obj in candidates:
             oid = mem.u32(obj + L.OBJ_ID)
-            key = oid & 0x7FFFFFFF
-            for ref in mem.scan(struct.pack("<Q", obj), align=8):
-                node = ref - L.NODE_OBJ
-                if mem.u32(node + L.NODE_KEY) != key:
-                    continue
-                for bref in mem.scan(struct.pack("<Q", node), align=8):
-                    base = bref - (key % L.OBJTABLE_BUCKETS) * 8
-                    t = cls(mem, base)
-                    if t.lookup(oid) == obj and t.coverage(ids) >= 0.8:
-                        log(f"object table at 0x{base:x}")
-                        return t
-        log(f"object table not found ({len(candidates)} candidate objects)")
+            if oid is not None:
+                keys[obj] = oid
+        nodes = {}                                     # node -> the object it holds
+        for ref, obj in mem.scan_ptrs(keys):
+            node = ref - L.NODE_OBJ
+            if mem.u32(node + L.NODE_KEY) == keys[obj] & 0x7FFFFFFF:
+                nodes[node] = obj
+        tried = set()
+        for bref, node in mem.scan_ptrs(nodes):
+            obj = nodes[node]
+            oid = keys[obj]
+            base = bref - ((oid & 0x7FFFFFFF) % L.OBJTABLE_BUCKETS) * 8
+            if base in tried:
+                continue
+            tried.add(base)
+            t = cls(mem, base)
+            if t.lookup(oid) == obj and t.plausible(ids, player_id, found=oid):
+                log(f"object table at 0x{base:x} ({time.time() - t0:.1f}s)")
+                return t
+        log(f"object table not found ({len(candidates)} candidate objects, {len(nodes)} nodes, "
+            f"{time.time() - t0:.1f}s)")
         return None
 
-    def coverage(self, ids, sample=40):
-        """Fraction of the given object ids this table resolves (validates the table)."""
-        ids = list(ids)[:sample]
-        return sum(1 for i in ids if self.lookup(i)) / len(ids) if ids else 0.0
+    def coverage(self, ids, sample=200):
+        """Fraction of the given object ids this table resolves (spread over the whole list)."""
+        ids = sorted(ids)
+        if not ids:
+            return 0.0
+        step = max(1, len(ids) // sample)
+        picked = ids[::step][:sample]
+        return sum(1 for i in picked if self.lookup(i)) / len(picked)
+
+    def plausible(self, ids, player_id=None, found=None):
+        """Is this the live table for an area with these ids? Out-of-view objects are missing
+        from it, so a share is enough; a wrong base resolves almost none. Only objects other
+        than us and `found` (the one the base was worked out from) count."""
+        others = set(ids) - {player_id, found}
+        share = self.coverage(others)
+        if player_id and self.lookup(player_id):
+            return share >= MIN_SHARE_WITH_PLAYER and share > 0
+        return share >= MIN_SHARE
 
 
 def _exo_list(mem, addr):
