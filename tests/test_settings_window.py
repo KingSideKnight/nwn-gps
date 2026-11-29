@@ -45,5 +45,20 @@ class Validate(unittest.TestCase):
         self.assertIn("Ctrl+Shift+F is used for both", problems[0])
 
 
+
+class UpdateMessage(unittest.TestCase):
+    def test_a_new_release_links_to_its_page(self):
+        from nwngps import updates
+        url = updates.release_url("0.1.12")
+        text, link = SW.update_message("new", "0.1.12", url)
+        self.assertEqual(link, "https://github.com/KingSideKnight/nwn-gps/releases/tag/v0.1.12")
+        self.assertIn("0.1.12", text)
+
+    def test_nothing_else_is_a_link(self):
+        for status in ("current", "failed", "off"):
+            self.assertIsNone(SW.update_message(status, None, None)[1])
+        self.assertEqual(SW.update_message("current", None, None)[0], "You have the newest version.")
+
+
 if __name__ == "__main__":
     unittest.main()

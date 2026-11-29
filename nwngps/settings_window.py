@@ -66,6 +66,15 @@ def validate(values, base):
     return out, problems
 
 
+def update_message(status, version, url):
+    """(text, link) for the Settings window's update check. The link is only ever the release page
+    built by updates.release_url (never anything from GitHub's reply), and only for a new release."""
+    if status == "new":
+        return f"NWN GPS {version} is available: {url}", url
+    return {"current": "You have the newest version.",
+            "failed": "Couldn't reach GitHub. Try again later."}.get(status, status), None
+
+
 def imports_window(root):
     """Friends' maps merged into yours, with Undo for each."""
     import tkinter as tk
@@ -272,15 +281,22 @@ def main():
     row += 1
     upd_status = ttk.Label(frm, text="", foreground="#555")
 
+    def show_update(msg, link):
+        """The result of Check now; a new release's page opens on a click."""
+        upd_status.configure(text=msg, foreground="#0645ad" if link else "#555", cursor="hand2" if link else "",
+                             font=("Segoe UI", 9, "underline") if link else "")
+        upd_status.unbind("<Button-1>")
+        if link:
+            import webbrowser
+            upd_status.bind("<Button-1>", lambda _e: webbrowser.open(link))
+
     def check_now():
         from . import updates
-        upd_status.configure(text="Asking GitHub...")
+        show_update("Asking GitHub...", None)
 
         def work():
-            status_, version, url = updates.check(config.load_settings(), force=True)
-            msg = {"new": f"NWN GPS {version} is available: {url}", "current": "You have the newest version.",
-                   "failed": "Couldn't reach GitHub. Try again later."}.get(status_, status_)
-            root.after(0, lambda: upd_status.configure(text=msg))
+            msg, link = update_message(*updates.check(config.load_settings(), force=True))
+            root.after(0, lambda: show_update(msg, link))
         threading.Thread(target=work, daemon=True).start()
     ttk.Button(frm, text="Check now", command=check_now).grid(row=row, column=0, sticky="w", pady=(4, 0))
     upd_status.grid(row=row, column=1, columnspan=2, sticky="w", pady=(4, 0))
