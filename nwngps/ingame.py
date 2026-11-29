@@ -691,6 +691,7 @@ class InGame:
         self.pois_version = None
 
     def frame(self):
+        self.session.read_party = self.settings.get("show_party", True) is not False
         snap = self.session.poll()
         if snap.state == UNSUPPORTED:
             if not getattr(self, "_unsupported_logged", False):
@@ -732,6 +733,7 @@ class InGame:
             key = (full, data, full and self.store.places_version(), self.pin_labels, full and self.fullmap_r and self.fullmap_r.view_key(), toast, self.inbox_n, snap.state, snap.note, snap.area, len(self.pois),
                    tuple(round(v * 2) for v in snap.pos[:2]) if snap.pos else None,
                    tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
+                   tuple((k, round(x * 2), round(y * 2)) for k, x, y in getattr(snap, "party", None) or ()),
                    (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None,
                    pan)
         if key != self.last_key:

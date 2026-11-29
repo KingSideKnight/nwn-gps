@@ -223,8 +223,10 @@ class Worker(threading.Thread):
         self.last_key, self.redraw = None, True
         self.pin_labels = True
         self.inputs_status = None          # a message for the window's status line
-        keys = config.load_settings()["hotkeys"]
+        s = config.load_settings()
+        keys = s["hotkeys"]
         self.search_key, self.window_key = keys["search"], keys["window"]
+        self.show_party = s.get("show_party", True) is not False
 
     def run(self):
         while True:
@@ -277,7 +279,7 @@ class Worker(threading.Thread):
                 return busy
             busy = True
             if kind == "settings":
-                self.search_key, self.window_key = args
+                self.search_key, self.window_key, self.show_party = args
                 self.last_key = None
             elif self.fm is None:
                 continue                      # no map drawn yet: nothing to drag or click
@@ -306,6 +308,7 @@ class Worker(threading.Thread):
         if self.session is None:
             log("map window on: reading the game")
             self.session = Session(log=log)
+        self.session.read_party = getattr(self, "show_party", True)
         snap = self.session.poll()
         self.pid = self.session.mem.pid if self.session.mem else None
         w, h, scale = self.want
@@ -342,6 +345,7 @@ class Worker(threading.Thread):
         key = ("map", size, data, self.store.places_version(), self.fm.view_key(), self.fm.pin_labels, snap.area, self.search_key,
                tuple(round(v * 2) for v in snap.pos[:2]) if snap.pos else None,
                tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
+               tuple((k, round(x * 2), round(y * 2)) for k, x, y in getattr(snap, "party", None) or ()),
                (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None)
 
         def draw():
@@ -509,7 +513,7 @@ class MapWindow:
         if mtime != self.settings_mtime:
             self.settings_mtime = mtime
             s = config.load_settings()
-            self.send("settings", s["hotkeys"]["search"], s["hotkeys"]["window"])
+            self.send("settings", s["hotkeys"]["search"], s["hotkeys"]["window"], s.get("show_party", True) is not False)
             self.apply_enabled(bool(s.get("map_window")))
         self.root.after(int(SETTINGS_EVERY * 1000), self.watch_settings)
 

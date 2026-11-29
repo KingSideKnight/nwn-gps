@@ -26,6 +26,8 @@ an arrow, the distance on foot, the next step and a live map of the area. Works 
   between linked servers.
 - **A live map in the panel**, drawn from the area's real tile art, with map pins, doors and your
   saved places. Drag it to look around.
+- **Your group on the map.** Party members in your area show as dots, and their summons and
+  companions as smaller ones, like on the game's own map. You can turn it off in Settings.
 - **A full-screen world map** (Ctrl+Shift+M). Outdoor areas are stitched together into one map as
   you explore, and buildings appear at their doors. Click anything on it to go there.
 - **Saved places.** Star your home, the bank or a spot in the wilds and get back in two key presses.
@@ -67,9 +69,9 @@ Smart App Control.
 The panel shows its keys at the bottom, and you can change them in Settings.
 
 ## Safety and privacy
-- **It only reads and draws.** It reads the game's memory to see where you are and draws its
-  panel over the game. It doesn't move your character or play for you, and never changes game
-  files.
+- **It only reads and draws.** It reads the game's memory to see where you and your group are (only
+  what the game's own map shows you) and draws its panel over the game. It doesn't move your
+  character or play for you, and never changes game files.
 - **Nothing leaves your PC** except a once-a-day check for a new version (one request to GitHub,
   which you can turn off). Your maps stay in `Documents\NWN GPS`. Your CD key and account name are
   never stored or logged.
@@ -95,7 +97,8 @@ Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or a
 
 ### How it works
 - **Reading:** `nwngps/session.py` reads `nwmain.exe` memory with read-only access (area, position,
-  pins, doors, tiles). Offsets live in `nwngps/layout.py`; `session.check_layout` verifies every
+  pins, doors, tiles, and your group from the party bar: `Session._party`, `layout.PARTY_VTABLES`,
+  checked separately so a mismatch only turns the group markers off). Offsets live in `nwngps/layout.py`; `session.check_layout` verifies every
   class vtable via RTTI at attach and refuses unknown game builds.
 - **Recording:** `nwngps/recorder.py` -> SQLite per world (`db.py`), including portals between
   linked servers. `nwngps/edges.py` classifies each area change (walk / portal / jump / death /

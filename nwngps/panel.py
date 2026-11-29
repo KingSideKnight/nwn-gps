@@ -108,6 +108,21 @@ def _arrow(d, cx, cy, r, deg, color, outline=None):
         d.polygon(pts, fill=color)
 
 
+PARTY_R, ASSOCIATE_R = 5, 3      # group member / their summon or companion: dots in your arrow's colour
+
+
+def party_dots(d, party, P, color, side=None):
+    """Your group (snap.party) as dots, players bigger than their associates. P maps world metres
+    to half-size units like _arrow's; with `side`, dots outside the 0..side square are skipped."""
+    for kind, x, y in sorted(party, key=lambda m: m[0] != "associate"):   # players on top
+        px, py = P(x, y)
+        if side is not None and not (0 <= px <= side and 0 <= py <= side):
+            continue
+        r = PARTY_R if kind == "player" else ASSOCIATE_R
+        d.ellipse(((px - r) * SS, (py - r) * SS, (px + r) * SS, (py + r) * SS), fill=color,
+                  outline=CASING, width=SS)
+
+
 KEY_BG, KEY_EDGE = (34, 44, 54, 255), (70, 86, 100, 255)
 
 
@@ -468,6 +483,7 @@ def _map(img, d, s, g, pois, area_size, map_img=None, pan=(0, 0)):
         else:
             ld.rectangle(((px - 2) * SS, (py - 2) * SS, (px + 2) * SS, (py + 2) * SS), fill=DOOR)
     route_c, me_c = map_colors(map_img if has_art else None)
+    party_dots(ld, getattr(s, "party", None) or (), P, me_c, side)
     _route_and_player(ld, s, g, pois, P, route_c, me_c)
     mx, my = P(*s.pos[:2])
     if not (0 <= mx <= side and 0 <= my <= side):

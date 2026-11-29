@@ -59,3 +59,13 @@ MODULE_NAME = 0x18     # char*
 MODULE_NWSYNC_URL = 0xB0   # shared by all servers of one world (e.g. all Arelith servers)
 MODULE_SERVER_NAME = 0xD8  # e.g. "ARE_CitiesAndPlanes": identifies the server within the world
 MODULE_PLAYER_ID = 0x124   # u32 copy of our creature id
+
+# Your group, from the party bar (the portraits down the side of the screen). The bar is rebuilt on
+# every area change; this static always points at the current one. Optional: if the classes don't
+# check out (a game update), group markers are off and everything else works as before.
+PARTY_VTABLES = {"CPanelPartyBar": 0xE4F828, "CPanelPartyMember": 0xE4F720}
+G_PARTY_BAR = 0x1427A88    # static RVA -> CPanelPartyBar*
+BAR_MEMBERS = 0x1190       # CExoArrayList<CPanelPartyMember*>: group members and their associates
+MEMBER_ID = 0x1E8          # u32 object id of the member's creature (ids change with the area)
+MEMBER_PARENT = 0x68       # the bar for a player; the owner's member panel for an associate
+PARTY_MAX = 64             # list sizes past this are a misread

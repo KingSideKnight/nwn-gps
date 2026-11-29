@@ -72,6 +72,8 @@ DEFAULTS = {
     "map_window": False,
     # Put your saved places in map files you export for friends (off: they can say where you live).
     "share_places": False,
+    # Your group members (and their summons, companions...) on the maps, like the game's own map.
+    "show_party": True,
 }
 
 

@@ -307,6 +307,8 @@ NWN GPS first):
 - `"check_updates"`: `false` turns off the daily update check.
 - `"map_window"`: `true` shows the [map window](#map-window) (what Ctrl+Shift+W switches).
 - `"share_places"`: `true` puts your saved places in maps you export for friends.
+- `"show_party"`: `false` hides your group members (dots on the panel, the full map and the map
+  window) and stops the GPS reading them at all. On by default.
 
 ## Updates
 Once a day, when it starts, NWN GPS asks GitHub (where it's published) whether a newer version is

@@ -7,7 +7,8 @@ import math
 from PIL import Image, ImageDraw
 
 from . import worldmap
-from .panel import CASING, KEYTEXT, TOAST_COLORS, _arrow, _casing, _dashed, display_pois, font, map_colors
+from .panel import (CASING, KEYTEXT, TOAST_COLORS, _arrow, _casing, _dashed, display_pois, font, map_colors,
+                    party_dots)
 
 BG = (10, 13, 16, 225)
 FG, DIM, ROUTE, ME, GOLD = (232, 238, 242, 255), (125, 138, 148, 255), (76, 217, 100, 255), \
@@ -160,6 +161,9 @@ class FullMap:
                               "spot": self._world_spot(cid, P, box)}
             to_px = lambda x, y: (box[0] + x, box[1] + y)       # noqa: E731
             me = to_px(*P(*here))
+            # your group, where they stand (not when you're inside, shown at the door: they would be too)
+            party_px = None if hx is not None else (
+                lambda x, y: to_px(*P(*self.world.to_world(home, x, y))))
             route = self._route_lines(cid, me, snap, nav, P, to_px, g)
             inside = None if hx is None else snap.area_name
             if self.center is not None:
@@ -171,6 +175,7 @@ class FullMap:
         else:                                              # area not linked yet: its own map
             title = "Area map (not linked to the world map yet)"
             me, route, inside = self._area_only(img, snap, area_map_img, box), None, None
+            party_px = self.area_px
         # route + destination, in colours that stand out from the area you're in
         route_c, me_c = map_colors(area_map_img)
         if route:
@@ -186,6 +191,11 @@ class FullMap:
                 ex, ey = route["goal"]
                 d.ellipse((ex - 10, ey - 10, ex + 10, ey + 10), outline=CASING, width=6)
                 d.ellipse((ex - 9, ey - 9, ex + 9, ey + 9), outline=route_c, width=3)
+        party = getattr(snap, "party", None) or ()
+        if party_px and party:
+            inside_box = lambda q: box[0] <= q[0] <= box[2] and box[1] <= q[1] <= box[3]   # noqa: E731
+            shown = [(k, *party_px(x, y)) for k, x, y in party]
+            party_dots(d, [m for m in shown if inside_box(m[1:])], lambda x, y: (x / 2, y / 2), me_c)
         fx, fy = (snap.facing or (0, 1, 0))[:2]
         if box[0] <= me[0] <= box[2] and box[1] <= me[1] <= box[3]:     # you may be scrolled out of view
             _arrow(d, me[0] / 2, me[1] / 2, 10, math.degrees(math.atan2(fx, fy)), me_c, outline=CASING)
@@ -335,4 +345,5 @@ class FullMap:
             x, y = sx / ppx, h_m - sy / ppx
             return (area, x, y) if 0 <= x <= w_m and 0 <= y <= h_m else (None, None, None)
         self.clickable = {"box": box, "hits": hits, "spot": spot}
-        return to_px(snap.pos[0] * ppx, (h_m - snap.pos[1]) * ppx)
+        self.area_px = lambda x, y: to_px(x * ppx, (h_m - y) * ppx)     # world metres -> frame pixels
+        return self.area_px(*snap.pos[:2])

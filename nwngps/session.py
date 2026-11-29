@@ -40,6 +40,7 @@ class Snapshot:
     area_ptr: int = None
     nwsync: str = None       # the server's NWSync URL (where its custom content comes from)
     note: str = None         # while LOADING: what we're waiting for, if it's us (see nav.state_text)
+    party: tuple = ()        # your group in this area, not you: ((kind, x, y), ...), kind "player" / "associate"
 
 
 def find_export(mem, name):
@@ -62,10 +63,10 @@ def find_export(mem, name):
     return None
 
 
-def check_layout(mem):
+def check_layout(mem, vtables=None):
     """(ok, detail): do our vtable addresses still belong to the classes we expect (RTTI)?"""
     bad = []
-    for cls, rva in L.VTABLES.items():
+    for cls, rva in (L.VTABLES if vtables is None else vtables).items():
         col = mem.u64(mem.base + rva - 8)
         td_rva = mem.u32(col + 12) if col else None
         name = mem.cstr(mem.base + td_rva + 0x10, 64) if td_rva else None
@@ -97,6 +98,7 @@ class Session:
         self.state = None
         self.lock = threading.Lock()
         self.search = None           # the background search for the object table (a _Search)
+        self.read_party = True       # read your group's positions (the "show_party" setting)
 
     # --- attach / detach --------------------------------------------------
     def _attach(self):
@@ -106,6 +108,9 @@ class Session:
             self.table = None
             self.log(f"attached to nwmain.exe pid {self.mem.pid}")
             ok, detail = check_layout(self.mem)
+            self.party_ok, bad = check_layout(self.mem, L.PARTY_VTABLES)
+            if not self.party_ok:
+                self.log(f"party bar layout changed ({bad}): group markers off")
             am = find_export(self.mem, APP_MANAGER_EXPORT)
             self.app_manager_rva = am or L.G_APP_MANAGER
             if am and am != L.G_APP_MANAGER:
@@ -241,7 +246,40 @@ class Session:
         s.pos = tuple(round(v, 2) for v in struct.unpack_from("<fff", b, 0))
         s.facing = tuple(round(v, 3) for v in struct.unpack_from("<fff", b, 12))
         s.state = IN_GAME
+        if self.read_party and getattr(self, "party_ok", False):
+            s.party = self._party(area, cre)
         return s
+
+    def _party(self, area, us):
+        """Your group members (and their summons, companions...) standing in this area, from the
+        party bar. Members elsewhere aren't in the object table or are in another area: skipped."""
+        m = self.mem
+        bar = m.u64(m.base + L.G_PARTY_BAR)
+        if not bar or m.u64(bar) != m.base + L.PARTY_VTABLES["CPanelPartyBar"]:
+            return ()
+        b = m.read(bar + L.BAR_MEMBERS, 12)
+        if not b:
+            return ()
+        p, n = struct.unpack("<Qi", b)
+        if not p or not 0 < n <= L.PARTY_MAX:
+            return ()
+        raw = m.read(p, n * 8) or b""
+        member_vt = m.base + L.PARTY_VTABLES["CPanelPartyMember"]
+        out = []
+        for panel in struct.unpack(f"<{len(raw) // 8}Q", raw):
+            if not panel or m.u64(panel) != member_vt:
+                continue
+            oid = m.u32(panel + L.MEMBER_ID)
+            cre = self._creature(self.table, oid)
+            if not cre or cre == us or m.u64(cre + L.OBJ_AREA) != area:
+                continue
+            pos = m.read(cre + L.OBJ_POS, 8)
+            if not pos:
+                continue
+            x, y = struct.unpack("<ff", pos)
+            kind = "player" if m.u64(panel + L.MEMBER_PARENT) == bar else "associate"
+            out.append((kind, round(x, 2), round(y, 2)))
+        return tuple(out)
 
     def poll(self):
         if not self.mem and not self._attach():
