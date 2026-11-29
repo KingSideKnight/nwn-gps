@@ -19,7 +19,7 @@ about every way outside data can reach it. This file lists those ways and what p
 | Textures and tileset files | Image dimensions checked from the header before decoding (max 1024 px per side); Pillow's pixel limit set to 16 M; `.set` files max 16 MB; area maps max 64x64 tiles. |
 | The DLL loaded into the game | Loaded from the program folder or `Documents\NWN GPS\runtime`, never from AppData; an existing copy is used only if its bytes match the bundled DLL (SHA-256), otherwise it is replaced or that folder is skipped. Loaded by absolute path. |
 | Shared memory (panel image, hotkeys, key events) | Same-user only (lower-integrity processes can't write it). The DLL bounds-checks every value it reads (frame size, anchor, event index, hotkey table); Python caps frame sizes it renders. |
-| Game memory reads | Read-only process handle for reading; fixed maximum lengths for every string, list and tile array; game builds whose class layout doesn't match are refused (`UNSUPPORTED`). |
+| Game memory reads | Read-only process handle for reading; fixed maximum lengths for every string, list and tile array; game builds whose class layout doesn't match are refused (`UNSUPPORTED`). The party bar's classes are checked separately: if they don't match, only the group markers turn off; a group list longer than 64 entries is treated as a misread and ignored. |
 | Process access for injection | Only `CreateRemoteThread`/`VirtualAllocEx`/`WriteProcessMemory` to pass the DLL path to `LoadLibraryW`; nothing else is written into the game. |
 
 ## Privacy
@@ -28,12 +28,22 @@ about every way outside data can reach it. This file lists those ways and what p
   release list, with a `NWN-GPS/<version>` user agent. GitHub sees your IP address; nothing about
   you, your game or your maps is sent. Nothing is downloaded or installed, and the link shown is
   built from the version number, never taken from the response.
+- **Your group.** With "Show my group members on the maps" on (the default), NWN GPS reads the
+  game's party bar, the portraits of your group and their summons and companions. For each one it
+  reads only an object id, whether it's a player or an associate, and, if they're in your area,
+  where they stand. It doesn't read their names, accounts or CD keys. Their positions are kept in
+  memory only, for drawing the dots: they are never logged, saved to your maps, exported or
+  sent anywhere. For members elsewhere it only checks that they aren't in your area; their
+  positions aren't read. The list is read again every poll, so nothing about your group
+  builds up over time. Untick the setting (or set `"show_party": false`) and the party bar isn't
+  read at all.
 - Sharing maps only happens when you send a file yourself.
 - Exported maps (`Ctrl+Shift+E`, `cli export`) have play times and visit counts removed, and the
   list of maps you imported. They carry a random 16-hex-digit id for your map (made with
   `secrets`, nothing derived from you or your PC) so a friend's GPS counts your map once per link;
   two of your exports can be told to come from the same map, nothing more.
-- Logs contain areas, positions and hotkey/picker actions, never account names or CD keys.
+- Logs contain areas, your own positions and hotkey/picker actions. They never contain your
+  group's positions, account names or CD keys.
   (Developer recon tools in `recon/` *can* print such values from memory; their output folder is
   git-ignored and they are not part of the release.)
 
