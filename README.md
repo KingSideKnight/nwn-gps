@@ -5,6 +5,10 @@ play, finds any place you (or your friends) have been, and guides you there with
 an arrow, the distance on foot, the next step and a live map of the area. Works in fullscreen.
 
 <p align="center">
+  <a href="https://youtu.be/7KMi2kdnPNI"><img src="docs/images/promo-video.jpg" alt="Watch the NWN GPS video on YouTube (1:34)" width="600"></a>
+</p>
+
+<p align="center">
   <img src="docs/images/panel-underpassages.png" alt="The in-game panel routing through winding underground passages" width="300">
   &nbsp;
   <img src="docs/images/panel-city.png" alt="The in-game panel routing around buildings in a city" width="300">
