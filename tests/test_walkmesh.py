@@ -164,6 +164,149 @@ class Search(Cached):
         self.assertIsNone(W.find_path(grid, (12.0, 2.0), (18.0, 2.0)))
 
 
+# ---- roads -------------------------------------------------------------------------------------------
+SURFACEMAT_GRASS = SURFACEMAT + b"3  Grass 1 1\n"
+GRASS = wok([(-5, -5, 5, 5, 3)])
+DIRT_ROAD = wok([(-5, -5, 5, -1, 3), (-5, 1, 5, 5, 3), (-5, -1, 5, 1, 1)])      # a dirt road west-east
+ROAD_SET = (b"[GENERAL]\nInterior=0\n[CROSSERS]\nCount=2\n[CROSSER0]\nName=Road\n"
+            b"[TILE0]\nModel=t_floor\n"
+            b"[TILE1]\nModel=t_floor\nTop=\nLeft=Road\nBottom=\nRight=Road\n"
+            b"[TILE2]\nModel=t_floor\nTop=Road\nLeft=Road\n"
+            b"[TILE3]\nModel=t_floor\nTop=Road\nBottom=Road\n"
+            b"[TILE4]\nModel=t_floor\nTop=Bridge\nBottom=Bridge\n"
+            b"[END]\n")
+NO_ROAD_SET = b"[TILE0]\nModel=t_floor\n[TILE1]\nModel=t_floor\nTop=Bridge\nBottom=Bridge\nLeft=Tracks\n[END]\n"
+DIRT_SET = b"[TILE0]\nModel=t_grass\n[TILE1]\nModel=t_rdirt\nLeft=Road\nRight=Road\n[END]\n"
+# a road from the west edge of the middle row to the centre, then north out of the top
+BEND = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 0, 0), (0, 0, 0), (3, 0, 0), (0, 0, 0)]
+
+
+def road_res(over=None):
+    return FakeRes({("rd01", "set"): ROAD_SET, ("nr01", "set"): NO_ROAD_SET, ("dt01", "set"): DIRT_SET,
+                    ("t_grass", W.WOK): GRASS, ("t_rdirt", W.WOK): DIRT_ROAD,
+                    ("surfacemat", W.SURFACEMAT): SURFACEMAT_GRASS, **(over or {})})
+
+
+def at(grid, x, y):
+    cx, cy = W.cell_of(x, y)
+    return bool(grid[cy, cx])
+
+
+class RoadTiles(unittest.TestCase):
+    def test_edges_are_read_per_tile(self):
+        info = W.tile_info(ROAD_SET)
+        self.assertEqual(info[1], ("t_floor", ("", "road", "", "road")))
+        self.assertEqual(info[0], ("t_floor", ("", "", "", "")))
+        self.assertEqual(W.tile_models(ROAD_SET)[3], "t_floor")
+        self.assertEqual(W.material_ids(SURFACEMAT_GRASS)["grass"], 3)
+
+    def test_bridges_count_only_where_a_tileset_has_roads(self):
+        self.assertEqual(W.road_kinds(W.tile_info(ROAD_SET)), {"road", "bridge"})
+        self.assertEqual(W.road_kinds(W.tile_info(NO_ROAD_SET)), set())        # bridges over streams, rails
+
+    def test_edges_turn_with_the_tile(self):
+        we = ("", "road", "", "road")
+        self.assertEqual(W.turned_edges(we, 0), we)
+        self.assertEqual(W.turned_edges(we, 1), ("road", "", "road", ""))      # a quarter turn: north-south
+        self.assertEqual(W.turned_edges(("a", "b", "c", "d"), 1), ("d", "a", "b", "c"))   # east goes north
+
+    def test_the_band_runs_from_the_centre_to_each_road_edge(self):
+        band = W.road_band((True, True, False, False), W.ROAD_HALF)            # north and west
+        n = W.TILE_CELLS
+        self.assertTrue(band[n - 1, n // 2] and band[n // 2, 0])
+        self.assertFalse(band[0, n // 2] or band[n // 2, n - 1] or band[0, 0])
+        self.assertFalse(W.road_band((False,) * 4, W.ROAD_HALF).any())
+
+
+class RoadGrid(Cached):
+    def test_road_cells_follow_the_tiles(self):
+        roads = W.Grids(road_res()).roads("rd01", 3, 3, BEND)
+        self.assertTrue(at(roads, 1, 15) and at(roads, 12, 15))                # west half, then the bend
+        self.assertTrue(at(roads, 15, 15) and at(roads, 15, 25) and at(roads, 15, 29))
+        self.assertFalse(at(roads, 25, 15) or at(roads, 5, 5) or at(roads, 15, 5))
+        self.assertFalse(at(roads, 15 + W.ROAD_HALF + 1, 15 + W.ROAD_HALF + 1))   # no wider than the band
+
+    def test_turned_road_tiles(self):
+        roads = W.Grids(road_res()).roads("rd01", 2, 1, [(1, 1, 0), (0, 0, 0)])   # west-east turned: north-south
+        self.assertTrue(at(roads, 5, 1) and at(roads, 5, 9))
+        self.assertFalse(at(roads, 1, 5))
+
+    def test_no_roads_in_a_tileset_without_them(self):
+        roads = W.Grids(road_res()).roads("nr01", 2, 1, [(1, 0, 0), (1, 0, 0)])
+        self.assertIsNotNone(roads)
+        self.assertFalse(roads.any())
+
+    def test_dirt_marks_the_road_where_the_tileset_keeps_it_for_roads(self):
+        roads = W.Grids(road_res()).roads("dt01", 3, 1, [(1, 0, 0), (1, 0, 0), (0, 0, 0)])
+        self.assertTrue(at(roads, 5, 5) and at(roads, 15, 5.5))
+        self.assertFalse(at(roads, 5, 6.5))                                    # in the band, but grass
+        self.assertFalse(at(roads, 25, 5))
+
+    def test_cached_on_disk(self):
+        g = W.Grids(road_res())
+        first = g.roads("rd01", 3, 3, BEND)
+        self.assertEqual(len(list(self.dir.glob("*.road*"))), 1)
+        again = W.Grids(road_res({("rd01", "set"): b""})).roads("rd01", 3, 3, BEND)   # from the file
+        self.assertTrue((first == again).all())
+
+    def test_no_walkable_grid_means_no_roads(self):
+        self.assertIsNone(W.Grids(road_res({("surfacemat", W.SURFACEMAT): None})).roads("rd01", 3, 3, BEND))
+
+
+class RoadSearch(Cached):
+    def setUp(self):
+        super().setUp()
+        g = W.Grids(road_res())
+        self.grid, self.roads = g.grid("rd01", 3, 3, BEND), g.roads("rd01", 3, 3, BEND)
+
+    def test_the_path_keeps_to_the_road_round_the_bend(self):
+        start, goal = (1.0, 15.0), (15.0, 29.0)
+        self.assertEqual(W.find_path(self.grid, start, goal), [start, goal])     # without roads: straight
+        path = W.find_path(self.grid, start, goal, self.roads)
+        self.assertGreater(len(path), 2)
+        corner = path[1:-1]
+        self.assertTrue(any(math.dist(p, (15, 15)) < 3 for p in corner))       # turns at the bend
+        for a, b in zip(path, path[1:]):                                       # and stays on the road
+            for t in (0.25, 0.5, 0.75):
+                self.assertTrue(at(self.roads, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+
+    def test_a_long_way_round_is_not_taken(self):
+        start, goal = (5.0, 3.0), (25.0, 3.0)                                  # along the south, far from it
+        self.assertEqual(W.find_path(self.grid, start, goal, self.roads), [start, goal])
+
+    def test_shortcuts_do_not_cut_a_road_corner(self):
+        cells = W.astar(self.grid, W.cell_of(1, 15), {W.cell_of(15, 29): 0.0}, toward=W.cell_of(15, 29),
+                        costs=W.cell_costs(self.grid, self.roads))
+        plain = W.straighten(self.grid, cells)
+        careful = W.straighten(self.grid, cells, W.cell_costs(self.grid, self.roads))
+        self.assertLess(len(plain), len(careful))
+
+    def test_no_roads_means_no_costs(self):
+        self.assertIsNone(W.cell_costs(self.grid, None))
+        self.assertIsNone(W.cell_costs(self.grid, self.roads & False))
+
+
+class RoadSetting(Cached):
+    def test_switching_it_finds_the_path_again(self):
+        paths = W.Paths(log=lambda m: None, make_resources=lambda host: road_res())
+        paths.set_area("a1", ("rd01", 3, 3, BEND))
+        start, goal = (1.0, 15.0), (15.0, 29.0)
+        w = None
+        for _ in range(300):
+            w = paths.walk("a1", start, goal)
+            if w and len(w.points) > 2:
+                break
+            time.sleep(0.01)
+        self.assertGreater(len(w.points), 2)                                   # on by default: the road
+        paths.set_prefer_roads(False)
+        for _ in range(300):
+            w = paths.walk("a1", start, goal)
+            if w and len(w.points) == 2:
+                break
+            time.sleep(0.01)
+        self.assertEqual(len(w.points), 2)                                     # off: straight across
+
+
 class Following(unittest.TestCase):
     PATH = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
 

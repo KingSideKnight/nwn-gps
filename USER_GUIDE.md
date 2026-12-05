@@ -215,6 +215,12 @@ It doesn't know about furniture, crates or people (they aren't part of the tiles
 odd small detour, and a locked door looks like an open doorway. Where an area's tiles can't be
 read, directions fall back to a straight line.
 
+**Outdoors, the line keeps to the roads.** Tilesets mark which tiles a road runs through, so the
+walking line follows the road where there is one, unless that's a long way round (cutting a corner
+across the grass to a nearby door is still a straight line). The distance shown is still the real
+distance on foot. Walled cities paved all over, interiors and caves have no roads to follow, so
+nothing changes there. Untick "Prefer roads" in Settings to go straight across instead.
+
 **Choosing between ways works on foot too.** When there's more than one way to your destination,
 NWN GPS compares how far each one is to walk, not just how far apart the doors are. It works these
 distances out in the background, starting with the areas around you, and keeps them for next time.
@@ -309,6 +315,8 @@ NWN GPS first):
 - `"share_places"`: `true` puts your saved places in maps you export for friends.
 - `"show_party"`: `false` hides your group members (dots on the panel, the full map and the map
   window) and stops the GPS reading them at all. On by default.
+- `"prefer_roads"`: `false` makes walking lines go straight across instead of keeping to roads.
+  On by default.
 
 ## Updates
 Once a day, when it starts, NWN GPS asks GitHub (where it's published) whether a newer version is

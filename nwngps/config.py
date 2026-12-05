@@ -74,6 +74,8 @@ DEFAULTS = {
     "share_places": False,
     # Your group members (and their summons, companions...) on the maps, like the game's own map.
     "show_party": True,
+    # Walking lines keep to roads where an area has them, unless that's a long way round.
+    "prefer_roads": True,
 }
 
 

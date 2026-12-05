@@ -62,7 +62,8 @@ def validate(values, base):
                check_updates=bool(values["check_updates"]), dm_mode=bool(values["dm_mode"]),
                map_window=bool(values.get("map_window", base.get("map_window"))),
                share_places=bool(values.get("share_places", base.get("share_places"))),
-               show_party=bool(values.get("show_party", base.get("show_party", True))))
+               show_party=bool(values.get("show_party", base.get("show_party", True))),
+               prefer_roads=bool(values.get("prefer_roads", base.get("prefer_roads", True))))
     return out, problems
 
 
@@ -242,6 +243,10 @@ def main():
     ttk.Checkbutton(frm, text="Show my group members on the maps (in the area you're in, like the game's map)",
                     variable=party).grid(row=row, column=0, columnspan=3, sticky="w", pady=(4, 0))
     row += 1
+    roads = tk.BooleanVar(value=s.get("prefer_roads", True) is not False)
+    ttk.Checkbutton(frm, text="Prefer roads: walking lines keep to roads where there are some",
+                    variable=roads).grid(row=row, column=0, columnspan=3, sticky="w", pady=(4, 0))
+    row += 1
 
     heading("Map window (experimental)")
     mapwin = tk.BooleanVar(value=bool(s.get("map_window")))
@@ -313,7 +318,7 @@ def main():
         values = {"hotkeys": {a: v.get() for a, v in key_vars.items()}, "game_dir": dirs["game_dir"].get(),
                   "user_dir": dirs["user_dir"].get(), "death_areas": death.get(), "check_updates": upd.get(),
                   "dm_mode": dm.get(), "map_window": mapwin.get(), "share_places": share_pl.get(),
-                  "show_party": party.get()}
+                  "show_party": party.get(), "prefer_roads": roads.get()}
         new, problems = validate(values, config.load_settings())
         if problems:
             status.configure(text="Not saved:\n" + "\n".join(problems), foreground="#b00")

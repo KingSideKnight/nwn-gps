@@ -6,6 +6,12 @@ tile i at ((i % w) * 10 + 5, (i // w) * 10 + 5), turned 90 degrees x orientation
 they give a 0.5 m walkable grid of the area. A* on that grid, then straightened into a few turns,
 is the way on foot to the next exit.
 
+Roads: a tileset names what crosses each edge of each tile ("Road", "Bridge", ...), so the tiles a
+road runs through, and which way, are known. Where an area's tileset keeps dirt for its roads, the
+dirt under those tiles is the road itself; elsewhere a band from the tile's centre to each road edge
+stands in for it. With "prefer roads" on, a step on a road costs ROAD_COST of a step elsewhere: the
+path keeps to the road unless that's a long way round. Distances are still real metres.
+
 Paths(log).route(area, pos, target) -> Walk (the rest of the path from where you are) or None
 (no walkmesh / no path / still searching: show a straight line as before). The search runs on its
 own thread; grids are cached next to the area map pictures.
@@ -41,6 +47,15 @@ STRAY = 5.0                            # metres off the path before searching ag
 LOST = 15.0                            # this far off, the old path is no help: straight line until the new one
 RETRY_AFTER = 10.0                     # seconds before trying again after "no path"
 GRID_VERSION = 1                       # bump when the grid format or rules change (new cache files)
+ROAD_VERSION = 1                       # ... and the road grids
+ROAD_COST = 0.6                        # a step on a road costs this much of a step elsewhere
+ROAD_NAMES = {"road", "path", "trail"}  # edge crossers that are roads ("tracks" are mine rails: no)
+BRIDGE = "bridge"                      # a road over water, in tilesets that have roads at all
+ROAD_HALF = 2.0                        # metres either side of the tile's road line, without dirt to go by
+DIRT_REACH = 4.0                       # ... and how far from it dirt still counts as the road
+DIRT_SHARE = 0.10                      # dirt marks the roads if it's this much of the road tiles' ground
+DIRT_RATIO = 3.0                       # ... and this many times its share everywhere else
+DIRT_FILL = 0.3                        # a road tile with less dirt than this much of its band: use the band
 DIST_VERSION = 1                       # ... and the walking-distance tables
 GRID_STRETCH = 1.04                    # 8-direction grid steps vs a straight line: about 4% longer on average
 HERE_MOVED = 10.0                      # metres you move before the distances from you are worked out again
@@ -119,23 +134,84 @@ def parse_wok(data):
     return out
 
 
-def tile_models(set_data):
-    """{tile_id: model resref} from a tileset .set file."""
+def material_ids(data):
+    """{label in lower case: id} from surfacemat.2da ({} if it can't be read)."""
+    if not data or len(data) > MAX_2DA_BYTES:
+        return {}
+    out = {}
+    for p in (ln.split() for ln in data.decode("latin-1").splitlines()):
+        if len(p) > 1 and p[0].isdigit():
+            out.setdefault(p[1].lower(), int(p[0]))
+    return out
+
+
+EDGES = ("top", "left", "bottom", "right")       # counter-clockwise from north, as tile orientations turn
+
+
+def tile_info(set_data):
+    """{tile_id: (model resref, (north, west, south, east) edge crossers in lower case)} from a
+    tileset .set file, for the tile as drawn (orientation 0)."""
     if not set_data or len(set_data) > MAX_SET_BYTES:
         return {}
     out = {}
     for m in re.finditer(r"^\[TILE(\d+)\]\s*$(.*?)(?=^\[)", set_data.decode("latin-1"), re.S | re.M):
-        model = re.search(r"^Model=(\S+)", m.group(2), re.M)
-        if model:
-            out[int(m.group(1))] = model.group(1).lower()
+        kv = {k.lower(): v.lower() for k, v in re.findall(r"^(\w+)=(\S*)", m.group(2), re.M)}
+        if kv.get("model"):
+            out[int(m.group(1))] = (kv["model"], tuple(kv.get(e, "")[:32] for e in EDGES))
     return out
 
 
+def tile_models(set_data):
+    """{tile_id: model resref} from a tileset .set file."""
+    return {tid: model for tid, (model, _edges) in tile_info(set_data).items()}
+
+
+def road_kinds(info):
+    """The edge crossers that count as roads in this tileset: its roads, and its bridges if it has roads."""
+    names = {e for _model, edges in info.values() for e in edges}
+    roads = names & ROAD_NAMES
+    return roads | ({BRIDGE} & names) if roads else set()
+
+
+def turned_edges(edges, orient):
+    """A tile's (north, west, south, east) edges once it's turned `orient` quarter turns counter-clockwise."""
+    return tuple(edges[(k - orient) % 4] for k in range(4))
+
+
+def road_band(sides, half_m):
+    """TILE_CELLS square bool mask (row 0 = south): a band half_m wide either side of the lines from
+    the tile's centre to the middle of each road edge in `sides` (north, west, south, east)."""
+    n, c = TILE_CELLS, TILE_CELLS // 2
+    hw = max(1, int(round(half_m / CELL)))
+    lo, hi = max(0, c - hw), min(n, c + hw)
+    band = np.zeros((n, n), dtype=bool)
+    if not any(sides):
+        return band
+    band[lo:hi, lo:hi] = True
+    north, west, south, east = sides
+    if north:
+        band[lo:, lo:hi] = True
+    if south:
+        band[:hi, lo:hi] = True
+    if west:
+        band[lo:hi, :hi] = True
+    if east:
+        band[lo:hi, lo:] = True
+    return band
+
+
+def _tri_area(t):
+    x0, y0, x1, y1, x2, y2, _m = t
+    return abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2
+
+
 # ---- the grid --------------------------------------------------------------------------------------
-def tile_mask(tris, walkable, orient):
+def tile_mask(tris, walkable, orient, only=None):
     """TILE_CELLS x TILE_CELLS bool mask (row 0 = south) of one tile turned by `orient`: cells
-    whose centre lies on a walkable triangle and on no unwalkable one."""
+    whose centre lies on a walkable triangle and on no unwalkable one. only: just the triangles
+    of that (walkable) material."""
     n = TILE_CELLS
+    want = walkable if only is None else ({only} & walkable)
     walk = np.zeros((n, n), dtype=bool)
     block = np.zeros_like(walk)
     a = math.radians(90 * orient)
@@ -154,7 +230,10 @@ def tile_mask(tris, walkable, orient):
         e0, e1, e2 = edge(ax, ay, bx, by), edge(bx, by, cx_, cy_), edge(cx_, cy_, ax, ay)
         eps = 1e-9
         inside = ((e0 >= -eps) & (e1 >= -eps) & (e2 >= -eps)) | ((e0 <= eps) & (e1 <= eps) & (e2 <= eps))
-        (walk if mat in walkable else block)[gy0:gy1 + 1, gx0:gx1 + 1] |= inside
+        if mat in want:
+            walk[gy0:gy1 + 1, gx0:gx1 + 1] |= inside
+        elif mat not in walkable:
+            block[gy0:gy1 + 1, gx0:gx1 + 1] |= inside
     return walk & ~block
 
 
@@ -163,12 +242,82 @@ class Grids:
 
     def __init__(self, resources):
         self.res = resources
-        self.walkable = walk_materials(resources.get("surfacemat", SURFACEMAT))
-        self.models, self.woks, self.masks = {}, {}, {}
+        table = resources.get("surfacemat", SURFACEMAT)
+        self.walkable = walk_materials(table)
+        self.dirt = material_ids(table).get("dirt")
+        self.infos, self.models, self.woks, self.masks = {}, {}, {}, {}
 
     @staticmethod
     def path(tileset, w, h, tiles):
         return MAP_DIR / f"{Maps.key(tileset, w, h, tiles)}.walk{GRID_VERSION}"
+
+    @staticmethod
+    def road_path(tileset, w, h, tiles):
+        return MAP_DIR / f"{Maps.key(tileset, w, h, tiles)}.road{ROAD_VERSION}"
+
+    def info(self, tileset):
+        if tileset not in self.infos:
+            self.infos[tileset] = tile_info(self.res.get(tileset, "set"))
+            self.models[tileset] = {tid: model for tid, (model, _e) in self.infos[tileset].items()}
+        return self.infos[tileset]
+
+    def roads(self, tileset, w, h, tiles):
+        """(H, W) bool array of road cells (row 0 = south; all False where there are none), or None
+        when the area has no walkable grid. Only ever cells you can walk on."""
+        grid = self.grid(tileset, w, h, tiles)
+        if grid is None:
+            return None
+        path = self.road_path(tileset, w, h, tiles)
+        cached = load_grid(path, grid.shape)
+        if cached is not None:
+            return cached & grid
+        info = self.info(tileset)
+        kinds = road_kinds(info)
+        roads = np.zeros_like(grid)
+        if kinds:
+            n = TILE_CELLS
+            sides = []
+            for tid, orient, _height in tiles:
+                model, edges = info.get(tid, (None, ("",) * 4))
+                sides.append((model, orient & 3, tuple(e in kinds for e in turned_edges(edges, orient & 3))))
+            use_dirt = self.dirt_marks_roads(sides)
+            for i, (model, orient, side) in enumerate(sides):
+                time.sleep(0)                  # let the game loop in (see YIELD_EVERY)
+                if not any(side):
+                    continue
+                band = road_band(side, ROAD_HALF)
+                if use_dirt:
+                    dirt = self.mask(model, orient, only=self.dirt)
+                    if dirt is not None:
+                        near = dirt & road_band(side, DIRT_REACH)
+                        if near.sum() >= DIRT_FILL * band.sum():
+                            band = near
+                r, c = (i // w) * n, (i % w) * n
+                roads[r:r + n, c:c + n] = band
+            roads &= grid
+        save_grid(roads, path)
+        return roads
+
+    def dirt_marks_roads(self, sides):
+        """Does this area's ground keep dirt for its roads? (Some tilesets have dirt everywhere.)"""
+        if self.dirt is None or self.walkable is None:
+            return False
+        share = {True: [0.0, 0.0], False: [0.0, 0.0]}         # road tile? -> [dirt area, walkable area]
+        for model, _orient, side in sides:
+            self.mask(model, 0)                                # reads the walkmesh if it isn't yet
+            tris = self.woks.get(model) if model else None
+            if not tris:
+                continue
+            acc = share[any(side)]
+            for t in tris:
+                if t[6] in self.walkable:
+                    a = _tri_area(t)
+                    acc[1] += a
+                    if t[6] == self.dirt:
+                        acc[0] += a
+        road = share[True][0] / share[True][1] if share[True][1] else 0.0
+        other = share[False][0] / share[False][1] if share[False][1] else 0.0
+        return road >= DIRT_SHARE and road >= DIRT_RATIO * other
 
     def grid(self, tileset, w, h, tiles):
         """(H, W) bool array, row 0 = south, or None when the area has no usable walkmesh."""
@@ -185,8 +334,7 @@ class Grids:
             except OSError:
                 pass
             return cached
-        if tileset not in self.models:
-            self.models[tileset] = tile_models(self.res.get(tileset, "set"))
+        self.info(tileset)
         models = self.models[tileset]
         grid = np.zeros(shape, dtype=bool)
         found = 0
@@ -203,7 +351,7 @@ class Grids:
         save_grid(grid, path)
         return grid
 
-    def mask(self, model, orient):
+    def mask(self, model, orient, only=None):
         if not model:
             return None
         if model not in self.woks:
@@ -214,9 +362,9 @@ class Grids:
                 self.woks[model] = None
         if self.woks[model] is None:
             return None
-        key = (model, orient)
+        key = (model, orient, only)
         if key not in self.masks:
-            self.masks[key] = tile_mask(self.woks[model], self.walkable, orient)
+            self.masks[key] = tile_mask(self.woks[model], self.walkable, orient, only)
         return self.masks[key]
 
 
@@ -271,13 +419,24 @@ def snap(grid, x, y, radius_m):
     return int(xs[k] + x0), int(ys[k] + y0)
 
 
-def astar(grid, start, ends, toward=None, max_expansions=MAX_EXPANSIONS):
+def cell_costs(grid, roads):
+    """(H, W) float array: what a step into each cell costs (ROAD_COST on a road, else 1), or None
+    when there are no roads to prefer."""
+    if roads is None or roads.shape != grid.shape or not (roads & grid).any():
+        return None
+    return np.where(roads & grid, ROAD_COST, 1.0)
+
+
+def astar(grid, start, ends, toward=None, max_expansions=MAX_EXPANSIONS, costs=None):
     """Cells from start to one of `ends` ({cell: extra cost of ending there}), 8 directions and
     never cutting a corner, or None. toward: the cell to aim the search at (one end, no extra
-    cost); without it the search spreads evenly (any end will do)."""
+    cost); without it the search spreads evenly (any end will do). costs: cell_costs() (a step
+    costs its length times the cost of the cell it lands on), None for every step alike."""
     H, W = grid.shape
     Wp = W + 2                                         # a blocked border: no bounds checks
     free = np.pad(grid, 1).ravel().tolist()
+    weight = np.pad(costs, 1, constant_values=1.0).ravel().tolist() if costs is not None else None
+    hscale = float(costs.min()) if costs is not None else 1.0   # the heuristic must never overestimate
     s = (start[1] + 1) * Wp + start[0] + 1
     goals = {(y + 1) * Wp + x + 1: extra for (x, y), extra in ends.items()}
     if not free[s] or not any(free[c] for c in goals):
@@ -318,7 +477,7 @@ def astar(grid, start, ends, toward=None, max_expansions=MAX_EXPANSIONS):
         steps = [(cur + o, 1.0) for o in straight if free[cur + o]]
         steps += [(cur + o, sq2) for o, ox, oy in diagonal if free[cur + o] and free[cur + ox] and free[cur + oy]]
         for nb, cost in steps:
-            ng = gc + cost
+            ng = gc + (cost if weight is None else cost * weight[nb])
             if ng < g.get(nb, 1e18):
                 g[nb] = ng
                 came[nb] = cur
@@ -326,7 +485,7 @@ def astar(grid, start, ends, toward=None, max_expansions=MAX_EXPANSIONS):
                     h = 0.0
                 else:                                  # octile distance: exact on an open grid
                     dx, dy = abs(nb % Wp - tx), abs(nb // Wp - ty)
-                    h = max(dx, dy) + (sq2 - 1) * min(dx, dy)
+                    h = (max(dx, dy) + (sq2 - 1) * min(dx, dy)) * hscale
                 heapq.heappush(heap, (ng + h, nb))
     return None
 
@@ -356,35 +515,57 @@ def line_clear(grid, a, b):
     return bool(grid[ys, xs].all())
 
 
-def straighten(grid, cells):
-    """The few cells where the path has to turn (string pulling along the grid path)."""
+def line_cost(costs, a, b):
+    """What walking the straight line between cell centres a and b costs (cells, by costs)."""
+    (ax, ay), (bx, by) = a, b
+    n = int(max(abs(bx - ax), abs(by - ay)) * 4) + 1
+    ts = (np.arange(n) + 0.5) / n
+    xs = np.floor(ax + 0.5 + (bx - ax) * ts).astype(int)
+    ys = np.floor(ay + 0.5 + (by - ay) * ts).astype(int)
+    return math.hypot(bx - ax, by - ay) * float(costs[ys, xs].mean())
+
+
+def straighten(grid, cells, costs=None):
+    """The few cells where the path has to turn (string pulling along the grid path). With costs,
+    a shortcut must also cost no more than the cells it skips: it won't cut a road's corner over
+    the grass."""
     if len(cells) <= 2:
         return list(cells)
+    along = None
+    if costs is not None:                              # cost along the grid path up to each cell
+        along = [0.0]
+        for p, q in zip(cells, cells[1:]):
+            along.append(along[-1] + math.hypot(q[0] - p[0], q[1] - p[1]) * float(costs[q[1], q[0]]))
     out = [cells[0]]
-    anchor, last = cells[0], cells[1]
-    for c in cells[2:]:
-        if not line_clear(grid, anchor, c):
-            out.append(last)
-            anchor = last
-        last = c
+    ai, last = 0, 1
+    for k in range(2, len(cells)):
+        c = cells[k]
+        ok = line_clear(grid, cells[ai], c)
+        if ok and along is not None:
+            ok = line_cost(costs, cells[ai], c) <= (along[k] - along[ai]) * 1.02 + 0.5
+        if not ok:
+            out.append(cells[last])
+            ai = last
+        last = k
     out.append(cells[-1])
     return out
 
 
-def find_path(grid, start, goal):
+def find_path(grid, start, goal, roads=None):
     """[(x, y), ...] in metres from start to goal along walkable ground, or None. The path ends
     at the walkable spot nearest the goal, or if that can't be reached (a walled-off corner),
-    as near the goal as you can get."""
+    as near the goal as you can get. roads: road cells to keep to where that isn't a long way round."""
     a = snap(grid, *start, SNAP_START)
     b = snap(grid, *goal, SNAP_GOAL)
     if a is None or b is None:
         return None
-    cells = astar(grid, a, {b: 0.0}, toward=b)
+    costs = cell_costs(grid, roads)
+    cells = astar(grid, a, {b: 0.0}, toward=b, costs=costs)
     if cells is None:
-        cells = astar(grid, a, near_cells(grid, *goal, SNAP_GOAL))
+        cells = astar(grid, a, near_cells(grid, *goal, SNAP_GOAL), costs=costs)
     if cells is None:
         return None
-    turns = [centre(c) for c in straighten(grid, cells)[1:-1]]
+    turns = [centre(c) for c in straighten(grid, cells, costs)[1:-1]]
     return [tuple(start)] + turns + [tuple(goal)]
 
 
@@ -540,6 +721,16 @@ class Paths:
         self.jobs = []                                 # [(area, layout, sources, targets)], most wanted first
         self.here = None                               # (area, pos, {target: metres or None}) from you
         self.here_want = None                          # (area, pos, targets): distances from you to work out
+        self.prefer_roads = True                       # the "prefer_roads" setting (see set_prefer_roads)
+
+    def set_prefer_roads(self, on):
+        """Keep to roads where there are some (the setting). A change finds the path again."""
+        on = bool(on)
+        with self.lock:
+            if on == self.prefer_roads:
+                return
+            self.prefer_roads = on
+            self.route, self.failed = None, None
 
     def set_area(self, area, layout, host=None):
         """The area you're in now and its tile layout (None: unknown, straight lines)."""
@@ -666,6 +857,7 @@ class Paths:
     def _run(self):
         grids, grids_host = None, object()
         cache = {}                                     # layout -> grid (the area you're in + one more)
+        road_cache = {}                                # its roads
         while True:
             self.wake.wait()
             self.wake.clear()
@@ -675,7 +867,7 @@ class Paths:
                 if grids is None or host != grids_host:
                     grids_host = host
                     grids = Grids(self.make_resources(host) if self.make_resources else _resources(host))
-                    cache = {}
+                    cache, road_cache = {}, {}
 
                 def grid_of(area, lay):
                     key = repr(lay)
@@ -688,8 +880,23 @@ class Paths:
                         self.log(f"paths: {area} " + (f"walkable grid in {time.time() - t0:.2f}s"
                                                       if g is not None else "has no usable walkmesh"))
                     return cache[key]
+
+                def roads_of(area, lay):
+                    key = "roads " + repr(lay)
+                    if key not in road_cache:
+                        t0 = time.time()
+                        r = grids.roads(*lay)
+                        road_cache.clear()                 # only the area you're in
+                        road_cache[key] = r
+                        if r is not None and r.any():
+                            self.log(f"paths: {area} roads ({int(r.sum()) * CELL * CELL:.0f} m2) "
+                                     f"in {time.time() - t0:.2f}s")
+                    return road_cache[key]
                 if want and layout and want[0] == layout[0]:
-                    self._find(want, grid_of(*layout))
+                    grid = grid_of(*layout)
+                    with self.lock:
+                        prefer = self.prefer_roads
+                    self._find(want, grid, roads_of(*layout) if prefer and grid is not None else None)
                 elif here_want and layout and here_want[0] == layout[0]:
                     self._from_here(here_want, grid_of(*layout))
                 else:
@@ -703,9 +910,9 @@ class Paths:
                         self.here_want = None
                 time.sleep(1.0)
 
-    def _find(self, want, grid):
+    def _find(self, want, grid, roads=None):
         t0 = time.time()
-        points = find_path(grid, want[1], want[2]) if grid is not None else None
+        points = find_path(grid, want[1], want[2], roads) if grid is not None else None
         with self.lock:
             if self.want != want:
                 self.wake.set()                        # asked for something else meanwhile

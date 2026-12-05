@@ -227,6 +227,7 @@ class Worker(threading.Thread):
         keys = s["hotkeys"]
         self.search_key, self.window_key = keys["search"], keys["window"]
         self.show_party = s.get("show_party", True) is not False
+        self.paths.set_prefer_roads(s.get("prefer_roads", True) is not False)
 
     def run(self):
         while True:
@@ -279,7 +280,8 @@ class Worker(threading.Thread):
                 return busy
             busy = True
             if kind == "settings":
-                self.search_key, self.window_key, self.show_party = args
+                self.search_key, self.window_key, self.show_party, roads = args
+                self.paths.set_prefer_roads(roads)
                 self.last_key = None
             elif self.fm is None:
                 continue                      # no map drawn yet: nothing to drag or click
@@ -513,7 +515,8 @@ class MapWindow:
         if mtime != self.settings_mtime:
             self.settings_mtime = mtime
             s = config.load_settings()
-            self.send("settings", s["hotkeys"]["search"], s["hotkeys"]["window"], s.get("show_party", True) is not False)
+            self.send("settings", s["hotkeys"]["search"], s["hotkeys"]["window"], s.get("show_party", True) is not False,
+                      s.get("prefer_roads", True) is not False)
             self.apply_enabled(bool(s.get("map_window")))
         self.root.after(int(SETTINGS_EVERY * 1000), self.watch_settings)
 

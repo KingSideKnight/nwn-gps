@@ -692,6 +692,7 @@ class InGame:
 
     def frame(self):
         self.session.read_party = self.settings.get("show_party", True) is not False
+        self.paths.set_prefer_roads(self.settings.get("prefer_roads", True) is not False)
         snap = self.session.poll()
         if snap.state == UNSUPPORTED:
             if not getattr(self, "_unsupported_logged", False):
