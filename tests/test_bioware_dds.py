@@ -33,6 +33,22 @@ class BiowareDds(unittest.TestCase):
         self.assertEqual(dds[84:88], b"DXT5")
         Image.open(io.BytesIO(dds)).load()
 
+    def test_tile_art_is_flipped_upright(self):
+        """BioWare stores the bottom row first (the game flips it): red first in the file = red at
+        the bottom of the tile. Drawn unflipped, cave corridors stop short of each other."""
+        black = struct.pack("<HHI", 0x0000, 0x0000, 0)
+        data = bioware(4, 8, 3, RED_BLOCK + black)                       # 4 wide, 8 tall: two blocks
+
+        class Res:
+            def get(self, name, ext):
+                return data if ext == "dds" else None
+
+        img = maps.Maps.__new__(maps.Maps)
+        img.res, img.textures = Res(), {}
+        tex = img.texture("mi_test")
+        self.assertEqual(tex.getpixel((16, 28))[:3], (255, 0, 0))     # bottom
+        self.assertEqual(tex.getpixel((16, 3))[:3], (0, 0, 0))         # top
+
     def test_rejects_other_data(self):
         self.assertIsNone(maps.bioware_dds(b"DDS " + b"\0" * 200))         # already standard
         self.assertIsNone(maps.bioware_dds(bioware(8, 8, 5, RED_BLOCK * 4)))   # bad channel count

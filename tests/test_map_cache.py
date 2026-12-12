@@ -42,7 +42,7 @@ class MapCache(unittest.TestCase):
         self.patch.stop()
 
     def path(self):
-        return self.dir / f"{M.Maps.key('tds01', 2, 1, self.TILES)}.png"
+        return self.dir / f"{M.Maps.key('tds01', 2, 1, self.TILES)}.v{M.IMAGE_VERSION}.png"
 
     def test_saved_once_without_leftovers(self):
         img = self.maps.image("tds01", 2, 1, self.TILES)

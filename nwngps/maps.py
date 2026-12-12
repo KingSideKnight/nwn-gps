@@ -20,6 +20,8 @@ from .db import DATA_DIR
 
 MAP_DIR = DATA_DIR / "maps"
 TILE_PX = 32
+IMAGE_VERSION = 2                      # bump when drawing changes, so cached map images are redrawn
+                                       # (2: BioWare DDS tile art is flipped upright)
 MAX_AREA_TILES = 64                    # NWN areas are at most 32x32; anything bigger is bad data
 MAX_TEXTURE_SIDE = 1024                # minimap textures are 16-64 px; refuse to decode giants
 MAX_SET_BYTES = 16 * 1024 * 1024
@@ -157,11 +159,15 @@ class Maps:
             img = None
             for ext in ("tga", "dds", "png"):
                 data = self.res.get(resref, ext)
+                upside_down = False
                 if data and ext == "dds" and data[:4] != b"DDS ":
                     data = bioware_dds(data)
+                    upside_down = True           # BioWare stores these bottom row first; the game flips them
                 if data and texture_size_ok(data):
                     try:
                         img = Image.open(io.BytesIO(data)).convert("RGBA").resize((TILE_PX, TILE_PX), Image.LANCZOS)
+                        if upside_down:
+                            img = img.transpose(Image.FLIP_TOP_BOTTOM)
                         break
                     except OSError:
                         continue
@@ -177,7 +183,7 @@ class Maps:
         if not (isinstance(w, int) and isinstance(h, int) and 1 <= w <= MAX_AREA_TILES
                 and 1 <= h <= MAX_AREA_TILES and len(tiles) == w * h):
             raise ValueError(f"implausible area size {w}x{h} ({len(tiles)} tiles)")
-        path = MAP_DIR / f"{self.key(tileset, w, h, tiles)}.png"
+        path = MAP_DIR / f"{self.key(tileset, w, h, tiles)}.v{IMAGE_VERSION}.png"
         if path.exists():
             try:
                 with Image.open(path) as cached:
