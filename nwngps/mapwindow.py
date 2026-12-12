@@ -20,7 +20,7 @@ import time
 
 from PIL import Image, ImageDraw
 
-from . import config, maps, walkmesh
+from . import __version__, config, maps, walkmesh
 from .db import DATA_DIR, Store, db_name
 from .fullmap import FullMap, _text, fit_text
 from .hud import read_target, resolve_target, set_target
@@ -380,7 +380,7 @@ class MapWindow:
         self.tk = tk
         self.worker = Worker()
         self.root = tk.Tk()
-        self.root.title("NWN GPS map (experimental)")
+        self.root.title(f"NWN GPS {__version__} map (experimental)")
         self.root.configure(bg="#0a0d10")
         self.root.minsize(MIN_W, MIN_H)
         self.root.withdraw()

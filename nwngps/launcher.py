@@ -158,7 +158,13 @@ def main():
     if not first_run_notice():
         return
     game = config.game_dir()
-    print("NWN GPS: starting the map recorder and the in-game GPS. Leave this window open; Ctrl+C stops both.")
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleTitleW(f"NWN GPS {__version__}")
+    except (AttributeError, OSError):
+        pass
+    print(f"NWN GPS {__version__}: starting the map recorder and the in-game GPS. "
+          "Leave this window open; Ctrl+C stops both.")
     print(f"  game: {game or 'not found yet (it will be picked up when you start the game)'}")
     print(f"  logs: {config.LOG_DIR}")
     from . import hotkeys

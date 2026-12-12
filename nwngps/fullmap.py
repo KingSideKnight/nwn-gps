@@ -6,7 +6,7 @@ import math
 
 from PIL import Image, ImageDraw
 
-from . import worldmap
+from . import __version__, worldmap
 from .panel import (CASING, KEYTEXT, TOAST_COLORS, _arrow, _casing, _dashed, display_pois, font, map_colors,
                     party_dots)
 
@@ -201,6 +201,7 @@ class FullMap:
             _arrow(d, me[0] / 2, me[1] / 2, 10, math.degrees(math.atan2(fx, fy)), me_c, outline=CASING)
         # header / footer
         _text(d, (PAD, 16), title, 13, FG, bold=True)
+        _text(d, (PAD + d.textlength(title, font=font(13, True)) + 12, 19), f"NWN GPS {__version__}", 9, DIM)
         where = snap.area_name or ""
         if inside:
             where += "  (inside - shown at its door)"

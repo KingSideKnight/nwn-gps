@@ -57,7 +57,8 @@ class UpdateMessage(unittest.TestCase):
     def test_nothing_else_is_a_link(self):
         for status in ("current", "failed", "off"):
             self.assertIsNone(SW.update_message(status, None, None)[1])
-        self.assertEqual(SW.update_message("current", None, None)[0], "You have the newest version.")
+        self.assertEqual(SW.update_message("current", None, None)[0],
+                         f"You have the newest version ({SW.__version__}).")
 
 
 if __name__ == "__main__":

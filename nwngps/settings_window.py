@@ -11,7 +11,7 @@ import os
 import threading
 from pathlib import Path
 
-from . import config, hotkeys
+from . import __version__, config, hotkeys
 
 MODIFIER_VKS = {0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C}
 VK_ESCAPE, VK_BACK = 0x1B, 0x08
@@ -72,7 +72,7 @@ def update_message(status, version, url):
     built by updates.release_url (never anything from GitHub's reply), and only for a new release."""
     if status == "new":
         return f"NWN GPS {version} is available: {url}", url
-    return {"current": "You have the newest version.",
+    return {"current": f"You have the newest version ({__version__}).",
             "failed": "Couldn't reach GitHub. Try again later."}.get(status, status), None
 
 
@@ -158,7 +158,7 @@ def main():
         pass
     s = config.load_settings()
     root = tk.Tk()
-    root.title("NWN GPS Settings")
+    root.title(f"NWN GPS {__version__} Settings")
     root.resizable(False, False)
     frm = ttk.Frame(root, padding=16)
     frm.grid(sticky="nsew")
@@ -284,7 +284,7 @@ def main():
     ttk.Checkbutton(frm, text="Check once a day whether a newer NWN GPS is out (asks github.com; "
                               "nothing is downloaded)", variable=upd).grid(row=row, column=0, columnspan=3, sticky="w")
     row += 1
-    upd_status = ttk.Label(frm, text="", foreground="#555")
+    upd_status = ttk.Label(frm, text=f"You have NWN GPS {__version__}.", foreground="#555")
 
     def show_update(msg, link):
         """The result of Check now; a new release's page opens on a click."""
