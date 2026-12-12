@@ -8,6 +8,7 @@ geographically; they are attached as markers at their door in the parent area.
 
 World coordinates: metres, x east, y north. Each area has an origin (its SW corner).
 """
+import bisect
 import functools
 import math
 from collections import deque
@@ -21,6 +22,9 @@ ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 OVERLAP_TOL = 2.0    # metres: areas overlapping less than this (rounding, waypoints) are fine
 MIN_SHARED = 10.0    # metres of common edge two joined areas keep when one is slid along it
+DOOR_NEAR = 3.0      # metres: a link leaving this close to a door goes through that door
+LINE_COST = 40.0     # metres: an extra join drawn as a line counts as this much more line
+MAX_PART = 400       # areas: bigger pieces aren't tried as one block when clearing an overlap
 
 
 def edge_of(x, y, w_m, h_m, limit):
@@ -72,6 +76,7 @@ def build(store, maps=None):
     # are left out entirely (a spell cast at a map edge must not glue two areas together).
     # Most-used links first, so one odd link can't outvote a well-trodden one.
     links = sorted(store.transitions(include_unconfirmed=True), key=lambda t: -(t["count"] or 1))
+    through_door = _door_pairs(store, links, interior)
     for t in links:
         a, b = t["from_area"], t["to_area"]
         kind = t["kind"] or "walk"
@@ -84,7 +89,8 @@ def build(store, maps=None):
         (wa, ha), (wb, hb) = size[a], size[b]
         ea = edge_of(t["from_x"], t["from_y"], wa, ha, EXIT_EDGE)
         eb = edge_of(t["to_x"], t["to_y"], wb, hb, ENTRY_EDGE)
-        if ea and eb == OPPOSITE[ea] and not interior.get(a) and not interior.get(b):
+        if (ea and eb == OPPOSITE[ea] and not interior.get(a) and not interior.get(b)
+                and tuple(sorted((a, b))) not in through_door):
             if ea == "N":
                 off = (t["from_x"] - t["to_x"], ha)
             elif ea == "S":
@@ -138,6 +144,20 @@ def build(store, maps=None):
                 w.interiors.append((p[0], p[1], p[2], b))
                 changed = True
     return w
+
+
+def _door_pairs(store, links, interior):
+    """Pairs of areas (sorted) that a link joins through a door, where at least one of the two
+    has a tileset we can't read (custom server tilesets often aren't on disk, so their Interior
+    flag is unknown). A shop entered by a door on a street's edge (Arelith's Emma Lane) passes the
+    edge test, but it isn't the next stretch of land: it hangs off its door instead. Between two
+    areas known to be outdoors a door is a city gate, and those stay on the map."""
+    doors = {r[0]: (r[1], r[2]) for r in store.db.execute(
+        "SELECT id, x, y FROM pois WHERE kind='door' AND id IN (SELECT via_poi FROM transitions)")}
+    return {tuple(sorted((t["from_area"], t["to_area"]))) for t in links
+            if t["via_poi"] in doors
+            and math.hypot(doors[t["via_poi"]][0] - t["from_x"], doors[t["via_poi"]][1] - t["from_y"]) <= DOOR_NEAR
+            and (interior.get(t["from_area"]) is None or interior.get(t["to_area"]) is None)}
 
 
 def overlap(world, a, b):
@@ -230,77 +250,214 @@ def _side_by_side(w, a, b):
     return min(ox, oy) >= -OVERLAP_TOL and max(ox, oy) >= MIN_SHARED
 
 
-def _branch(geo, inside, start, anchor):
-    """Areas reachable from `start` without using its join to `anchor`; None if that join isn't
-    the only way between them (a loop: moving one side would tear other joins)."""
-    seen, q = {start}, deque([start])
+def _tree(geo, members):
+    """Parent of each area in the tree the cluster was laid out along (breadth first from its first
+    area over its most-used joins, as `build` placed it); roots map to None."""
+    inside, parent = set(members), {}
+    for root in members:
+        if root in parent:
+            continue
+        parent[root] = None
+        q = deque([root])
+        while q:
+            a = q.popleft()
+            for n, _, _ in geo.get(a, ()):
+                if n in inside and n not in parent:
+                    parent[n] = a
+                    q.append(n)
+    return parent
+
+
+def _cuts(parent, a, b, limit=8):
+    """Roots of the subtrees that hold one of a, b but not the other: the pieces whose moving
+    pulls the two apart. Nearest first, at most `limit` on each side."""
+    up_b, n = set(), b
+    while n is not None:
+        up_b.add(n)
+        n = parent[n]
+    up_a, n = set(), a
+    while n is not None:
+        up_a.add(n)
+        n = parent[n]
+    out = []
+    for start, other_up in ((a, up_b), (b, up_a)):
+        n, k = start, 0
+        while n is not None and n not in other_up and k < limit:
+            out.append(n)
+            n, k = parent[n], k + 1
+    return out
+
+
+def _subtree(children, root, cap):
+    seen, q = {root}, deque([root])
     while q:
-        a = q.popleft()
-        for n, _, _ in geo.get(a, ()):
-            if n not in inside or n in seen or (a == start and n == anchor):
-                continue
-            if n == anchor:
+        for c in children.get(q.popleft(), ()):
+            seen.add(c)
+            if len(seen) > cap:
                 return None
-            seen.add(n)
-            q.append(n)
+            q.append(c)
     return seen
 
 
+def _line_len(w, a, b):
+    """How much line join a-b costs as placed now: 0 while the two sit side by side, else the
+    exit-to-entry line plus LINE_COST for having a line at all."""
+    if _side_by_side(w, a, b):
+        return 0.0
+    link = w.links.get(tuple(sorted((a, b))))
+    if link and link[0] in w.origin and link[2] in w.origin:
+        (px, py), (qx, qy) = w.to_world(link[0], *link[1]), w.to_world(link[2], *link[3])
+        return LINE_COST + math.hypot(px - qx, py - qy)
+    ox, oy = overlap(w, a, b)                       # no recorded crossing: the gap between them
+    return LINE_COST + math.hypot(max(0.0, -ox), max(0.0, -oy))
+
+
+def _move_cost(w, geo, inside, part, shift):
+    """Line added (metres, LINE_COST per new line) by moving `part` by `shift`: only joins from
+    the part to the rest change."""
+    cross = {(x, n) for x in part for n, _, _ in geo.get(x, ()) if n in inside and n not in part}
+    before = sum(_line_len(w, x, n) for x, n in cross)
+    _shift(w, part, shift)
+    after = sum(_line_len(w, x, n) for x, n in cross)
+    _shift(w, part, (-shift[0], -shift[1]))
+    return after - before
+
+
+def _shift(w, part, shift):
+    for p in part:
+        w.origin[p] = (w.origin[p][0] + shift[0], w.origin[p][1] + shift[1])
+
+
 def _separate(w, geo, members):
-    """Clear overlaps no slide could: move the smallest branch that hangs off one join (a dead end,
-    or a dead-end chain) the shortest distance that puts it clear of everything, preferring to move
-    it along that join's edge so it stays on the same side of its neighbour. Only that one join is
-    stretched. An overlap inside a loop (no such branch) moves one area by itself."""
+    """Clear overlaps no slide could. Each piece that would pull the two areas apart is tried:
+    every subtree of the layout tree on either side of them (a dead end, a chain, or a whole region
+    hanging off one join) and each area by itself. Each is moved the shortest way clear along
+    either axis, and the move that leaves the least line on the map wins (moving a branch along
+    its join's edge often keeps every join intact). Then fewer areas moved.
+
+    Inside a loop of joins (areas reachable two ways, common where the world isn't flat) there's
+    no dead end: moving one area by itself used to tear every join it had, and the nearest free
+    spot in a crowded map could be far off. Now the side of the loop that costs the least line
+    moves as one piece."""
     inside, given_up = set(members), set()
+    parent = _tree(geo, members)
+    children = {}
+    for n, p in parent.items():
+        if p is not None:
+            children.setdefault(p, []).append(n)
+    parts = {}
     for _ in range(len(members)):
         pairs = [p for p in _overlapping(w, members) if p not in given_up]
         if not pairs:
             return
         a, b = pairs[0]
-        options = []
-        for mover, other in _movers(w, geo, a, b):
-            for anchor, _, axis in geo.get(mover, ()):
-                part = _branch(geo, inside, mover, anchor) if anchor in inside else None
-                if part and other not in part and anchor not in part:
-                    options.append(((0, len(part)), mover, part, axis))
-            # last resort, inside a loop of joins that disagree: move the one area by itself
-            joined = geo.get(mover) or [(None, None, "x")]
-            options.append(((1, 0), mover, {mover}, joined[0][2]))
-        best = None          # fewest areas moved, then the shortest move (along the join counts less)
-        for rank, mover, part, axis in options:
-            prefer = 0 if axis == "x" else 1
-            shift = _free_shift(w, part, [m for m in members if m not in part], prefer)
-            if shift:
-                cost = abs(shift[prefer]) + 1.5 * abs(shift[1 - prefer])
-                if best is None or (rank, cost) < best[0]:
-                    best = ((rank, cost), mover, part, shift)
+        options = [(a, {a}), (b, {b})]
+        for root in _cuts(parent, a, b):
+            if root not in parts:
+                parts[root] = _subtree(children, root, MAX_PART)
+            if parts[root] and len(parts[root]) > 1:
+                options.append((root, parts[root]))
+        best, space = None, _Space(w, members)
+        for root, part in options:
+            for axis in (0, 1):
+                shift = _free_shift(w, part, (), axis, only=axis, space=space)
+                if not shift:
+                    continue
+                score = (round(_move_cost(w, geo, inside, part, shift), 1), len(part), abs(shift[0]) + abs(shift[1]))
+                if best is None or score < best[0]:
+                    best = (score, root, part, shift)
         if best is None:
             given_up.add((a, b))
             w.overlaps.append((a, b))
             continue
-        _, mover, part, (dx, dy) = best
-        for p in part:
-            w.origin[p] = (w.origin[p][0] + dx, w.origin[p][1] + dy)
-        old = w.moved.get(mover, (0.0, 0.0))
-        w.moved[mover] = (old[0] + dx, old[1] + dy)
+        _, root, part, (dx, dy) = best
+        _shift(w, part, (dx, dy))
+        old = w.moved.get(root, (0.0, 0.0))
+        w.moved[root] = (old[0] + dx, old[1] + dy)
 
 
-def _free_shift(w, part, rest, prefer):
+class _Space:
+    """Where every area of a cluster sits, indexed by bands: what could this box run into, moving
+    along x, or along y? Built once per move."""
+
+    def __init__(self, w, members):
+        self.boxes = {m: _box(w, m) for m in members}
+        self.paths = {}
+        self.bands = ({}, {})          # [0]: by y cell, for moves along x; [1]: by x cell, for moves along y
+        f = self._cell
+        for k, b in self.boxes.items():
+            for j in range(f(b[1]), f(b[3]) + 1):
+                self.bands[0].setdefault(j, []).append(k)
+            for j in range(f(b[0]), f(b[2]) + 1):
+                self.bands[1].setdefault(j, []).append(k)
+
+    @staticmethod
+    def _cell(v):
+        return int(math.floor(v / _Grid.CELL))
+
+    def in_path(self, axis, key):
+        """Areas that area `key` would run into somewhere if moved far enough along `axis`."""
+        hit = self.paths.get((axis, key))
+        if hit is None:
+            box = self.boxes[key]
+            lo, hi = (box[1], box[3]) if axis == 0 else (box[0], box[2])
+            j = 1 if axis == 0 else 0
+            ks = {k for c in range(self._cell(lo), self._cell(hi) + 1) for k in self.bands[axis].get(c, ())}
+            hit = self.paths[(axis, key)] = [k for k in ks if k != key and
+                                             min(hi, self.boxes[k][j + 2]) - max(lo, self.boxes[k][j]) > OVERLAP_TOL]
+        return hit
+
+
+def _free_shift(w, part, rest, prefer, only=None, space=None):
     """Smallest (dx, dy) along one axis that leaves every area of `part` clear of every one of
-    `rest`; moves along axis `prefer` count a third less. None if there is none."""
-    fixed = _Grid({r: _box(w, r) for r in rest})
-    cands = set()
-    for s in part:
-        sb = _box(w, s)
-        for rb in fixed.boxes.values():
-            for i in (0, 1):
-                cands.add((i, rb[i + 2] - sb[i]))      # just past its far side
-                cands.add((i, rb[i] - sb[i + 2]))      # just before its near side
-    for i, d in sorted(cands, key=lambda c: abs(c[1]) * (1.0 if c[0] == prefer else 1.5)):
-        dx, dy = (d, 0.0) if i == 0 else (0.0, d)
-        if abs(d) > OVERLAP_TOL and not any(fixed.hits(_box(w, s, dx, dy)) for s in part):
-            return dx, dy
-    return None
+    `rest` (just clear: touching it, as if pushed up against it); moves along axis `prefer` count
+    a third less, and `only` (0: x, 1: y) allows that axis alone. None if there is none. `space`
+    (a _Space of part and rest, as placed now) saves rebuilding the index when many pieces are
+    tried against the same map."""
+    if space is None:
+        space = _Space(w, list(part) + list(rest))
+    part = set(part)
+    best = None
+    for i in (0, 1) if only is None else (only,):
+        # every move along this axis that would overlap something in the way by more than
+        # OVERLAP_TOL, merged into runs
+        spans = []
+        for s in part:
+            sb = space.boxes[s]
+            for k in space.in_path(i, s):
+                if k not in part:
+                    rb = space.boxes[k]
+                    lo, hi = rb[i] - sb[i + 2], rb[i + 2] - sb[i]     # touching it from below / above
+                    if hi - lo > 2 * OVERLAP_TOL:
+                        spans.append((lo + OVERLAP_TOL, hi - OVERLAP_TOL))
+        merged = []
+        for lo, hi in sorted(spans):
+            if merged and lo < merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], hi)
+            else:
+                merged.append([lo, hi])
+        # nearest clear spot each way: just past the run we're in (pushed up against whatever
+        # ends it), unless the next run starts right there, then past that one, and so on
+        j = bisect.bisect_left([m[0] for m in merged], 0.0)       # runs from j on start at or after 0
+        k = j - 1 if j > 0 and merged[j - 1][1] > 0.0 else j
+        while k < len(merged):
+            d = merged[k][1] + OVERLAP_TOL
+            if d > OVERLAP_TOL and not (k + 1 < len(merged) and merged[k + 1][0] < d):
+                break
+            k += 1
+        ups = [merged[k][1] + OVERLAP_TOL] if k < len(merged) else []
+        k = j - 1
+        while k >= 0:
+            d = merged[k][0] - OVERLAP_TOL
+            if d < -OVERLAP_TOL and not (k > 0 and merged[k - 1][1] > d):
+                break
+            k -= 1
+        downs = [merged[k][0] - OVERLAP_TOL] if k >= 0 else []
+        for d in ups + downs:
+            score = abs(d) * (1.0 if i == prefer else 1.5)
+            if best is None or score < best[0]:
+                best = (score, (d, 0.0) if i == 0 else (0.0, d))
+    return best[1] if best else None
 
 
 def _slide(w, geo, members, mover, other):

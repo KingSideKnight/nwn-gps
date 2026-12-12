@@ -92,17 +92,14 @@ class Separate(unittest.TestCase):
         self.assertEqual(len(members), 7)
         self.assertEqual(WM._overlapping(w, members), [])
         self.assertEqual(w.overlaps, [])
-        # one join was given up, the rest still sit side by side
-        self.assertEqual(len(w.stretched), 1)
+        # the whole branch north of the village (entrance, pond, burial, hunting) moved as one piece
+        # along the village's north edge: every join still sits side by side, so no lines at all
+        self.assertIn("entrance", w.moved)
+        self.assertEqual(w.moved["entrance"][1], 0.0)
+        self.assertEqual(w.stretched, [])
+        self.assertEqual(WM.join_lines(w, 0), [])
         for key in w.links:
-            if key not in w.stretched:
-                self.assertTrue(WM._side_by_side(w, *key), key)
-        # the pond's chain moved as one piece: burial is still right under the pond
-        self.assertTrue(WM._side_by_side(w, "pond", "burial"))
-        self.assertTrue(WM._side_by_side(w, "pond", "hunting"))
-        # the given-up join is drawn from its exit to its entry
-        (a, pa, b, pb), = [w.links[k] for k in w.stretched]
-        self.assertEqual(WM.join_lines(w, 0), [(w.to_world(a, *pa), w.to_world(b, *pb))])
+            self.assertTrue(WM._side_by_side(w, *key), key)
 
     def test_small_overlap_in_a_loop_moves_one_area_a_little(self):
         # four areas in a ring whose links disagree by 9 m: no dead end to move
@@ -114,6 +111,42 @@ class Separate(unittest.TestCase):
         self.assertEqual(WM._overlapping(w, ["A", "B", "C", "D"]), [])
         (moved, (dx, dy)), = w.moved.items()
         self.assertLessEqual(abs(dx) + abs(dy), 10)
+
+    def test_overlap_in_a_loop_moves_that_side_of_the_loop_as_one_piece(self):
+        # the same ring, but D has a neighbour north of it: moving D by itself would have to go
+        # sideways and tear its joins. Some move that keeps every join (D and N up together, or A
+        # down) is found instead, and N stays right on top of D.
+        w = world({"A": ((0, 0), (100, 100)), "B": ((100, 0), (100, 100)),
+                   "C": ((100, 100), (100, 100)), "D": ((9, 91), (91, 100)), "N": ((9, 191), (91, 100))})
+        geo = {"A": [("B", None, "y"), ("D", None, "x")], "B": [("A", None, "y"), ("C", None, "x")],
+               "C": [("B", None, "x"), ("D", None, "y")], "D": [("C", None, "y"), ("A", None, "x"), ("N", None, "x")],
+               "N": [("D", None, "x")]}
+        members = ["A", "B", "C", "D", "N"]
+        WM._separate(w, geo, members)
+        self.assertEqual(WM._overlapping(w, members), [])
+        self.assertEqual((w.origin["N"][0] - w.origin["D"][0], w.origin["N"][1] - w.origin["D"][1]), (0, 100))
+        for a, joins in geo.items():
+            for b, _, _ in joins:
+                self.assertTrue(WM._side_by_side(w, a, b), (a, b))
+
+    def test_loop_picks_the_move_that_draws_the_least_line(self):
+        # a loop whose two sides disagree by 60 m: one side has to come loose, and the move that
+        # leaves one short line beats moving one area far off with all its joins torn
+        rng = random.Random(3)
+        for trial in range(30):
+            self.tearDown()
+            self.setUp()
+            n = rng.randint(4, 7)
+            for i in range(n):
+                self.area(f"r{i}", 10, 10)
+            # a row going east, then a link back from the last to the first that disagrees
+            for i in range(n - 1):
+                self.st.add_transition(f"r{i}", (99, 50, 0), f"r{i + 1}", (1, 50, 0), "S", "S")
+            self.st.add_transition(f"r{n - 1}", (50, 99, 0), "r0", (50, 1, 0), "S", "S")
+            w = WM.build(self.st)
+            members = WM.draw_order(w, 0)
+            self.assertEqual(WM._overlapping(w, members), [], trial)
+            self.assertLessEqual(len(w.stretched), 1, trial)
 
     def test_random_worlds_never_overlap(self):
         """Grow random trees of areas joined edge to edge, with arrival points off along the

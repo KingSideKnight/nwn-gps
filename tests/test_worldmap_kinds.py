@@ -42,6 +42,49 @@ class WorldMapKinds(unittest.TestCase):
         self.assertTrue(w.conflicts)
 
 
+class DoorOnAnEdge(unittest.TestCase):
+    """A shop entered by a door on a street's north edge (Arelith's Emma Lane, a custom tileset
+    whose Interior flag can't be read) passes the edge test but isn't the next stretch of land."""
+
+    class Maps:
+        def __init__(self, flags):
+            self.flags = flags
+
+        def is_interior(self, tileset):
+            return self.flags.get(tileset)
+
+    def setUp(self):
+        self.patch = mock.patch.object(dbmod, "DATA_DIR", Path(tempfile.mkdtemp()))
+        self.patch.start()
+        self.st = dbmod.Store("w")
+        self.st.upsert_area("street", "street", "city", 16, 20, visit=True, server="S")
+        self.st.upsert_area("shop", "shop", "custom", 4, 5, visit=True, server="S")
+        self.st.upsert_area("park", "park", "city", 16, 10, visit=True, server="S")
+        self.st.add_transition("street", (120, 1, 0), "park", (120, 98, 0), "S", "S")   # park south of street
+        self.st.upsert_poi("street", "door", "Door", None, 28, 197.5, 0)
+        self.st.add_transition("street", (28.4, 196.8, 0), "shop", (24.6, 11.3, 0), "S", "S")
+
+    def tearDown(self):
+        self.st.close()
+        self.patch.stop()
+
+    def test_door_into_an_unknown_tileset_hangs_off_its_door(self):
+        w = worldmap.build(self.st, self.Maps({"city": False}))          # "custom": not readable
+        self.assertNotIn("shop", w.origin)
+        self.assertEqual([i[3] for i in w.interiors], ["shop"])
+
+    def test_city_gate_between_known_outdoor_areas_stays_on_the_map(self):
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        self.assertIn("shop", w.origin)
+        self.assertEqual(w.origin["shop"][1] - w.origin["street"][1], 200.0)
+
+    def test_edge_walk_without_a_door_still_places_unknown_tilesets(self):
+        self.st.upsert_area("wood", "wood", "custom", 10, 10, visit=True, server="S")
+        self.st.add_transition("street", (159, 100, 0), "wood", (1, 50, 0), "S", "S")    # east edge, no door
+        w = worldmap.build(self.st, self.Maps({"city": False}))
+        self.assertEqual(w.origin["wood"][0] - w.origin["street"][0], 160.0)
+
+
 
 class FullMapRefresh(unittest.TestCase):
     def test_picks_up_areas_the_recorder_adds_later(self):
