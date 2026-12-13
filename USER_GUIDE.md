@@ -175,6 +175,10 @@ its X turns it off again.
 - The map grows as you explore. Every area you enter is recorded with its map pins, doors and
   the exits you use. Routes are built from the exits people have actually walked.
 - An area's picture appears after you've been in it once with the GPS running.
+- Some servers don't put a map pin on every exit. Once you've walked through one, NWN GPS adds its
+  own **"To <area>"** pin there (in the panel, the area map and search). These come from your
+  recorded exits, aren't saved into your map, and never appear where the server already has a pin
+  or door.
 - Outdoor areas are joined into a world map automatically; buildings appear as markers at their doors.
   Game worlds don't always fit on flat paper, so when two areas would land on top of each other,
   one of them (with everything beyond it) is moved aside and a **dashed white line** joins the exit
@@ -354,7 +358,7 @@ mentions it once in the game.
   restarting it and shows the error.
 
 ## Your data
-- Maps: `Documents\NWN GPS\data\<world>.sqlite`, with automatic backups in `data\backups\` before
+- Maps: `Documents\NWN GPS\data\<world>.sqlite` (one per server, named after its NWSync address), with automatic backups in `data\backups\` before
   imports, restores, forgotten links and noticed layout changes.
 - Nothing is uploaded anywhere. Sharing only happens when you send an exported file yourself. The
   only thing NWN GPS asks the internet is the daily update check (see [Updates](#updates)).
