@@ -23,6 +23,7 @@ OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 OVERLAP_TOL = 2.0    # metres: areas overlapping less than this (rounding, waypoints) are fine
 MIN_SHARED = 10.0    # metres of common edge two joined areas keep when one is slid along it
 DOOR_NEAR = 3.0      # metres: a link leaving this close to a door goes through that door
+DOOR_EDGE = 10.0     # metres: a door further in from every edge than this (one tile) isn't a gate
 LINE_COST = 40.0     # metres: an extra join drawn as a line counts as this much more line
 MAX_PART = 400       # areas: bigger pieces aren't tried as one block when clearing an overlap
 
@@ -154,10 +155,33 @@ def _door_pairs(store, links, interior):
     areas known to be outdoors a door is a city gate, and those stay on the map."""
     doors = {r[0]: (r[1], r[2]) for r in store.db.execute(
         "SELECT id, x, y FROM pois WHERE kind='door' AND id IN (SELECT via_poi FROM transitions)")}
+    out = {tuple(sorted((t["from_area"], t["to_area"]))) for t in links
+           if t["via_poi"] in doors
+           and math.hypot(doors[t["via_poi"]][0] - t["from_x"], doors[t["via_poi"]][1] - t["from_y"]) <= DOOR_NEAR
+           and (interior.get(t["from_area"]) is None or interior.get(t["to_area"]) is None)}
+    return out | _deep_doors(store, links)
+
+
+def _deep_doors(store, links):
+    """Pairs of areas (sorted) joined through a door more than DOOR_EDGE metres in from the
+    edge, at either end. A gate between two stretches of land sits in the edge tile; a door a tile
+    or more further in is a cave mouth or a tunnel even when both areas are outdoors (Arelith's
+    Jungle Gulch -> Lowland Swamps: 14 m in, and the swamp really lies north of Lizardfolk Village)."""
+    deep = {}
+    sizes = {r[0]: (r[1] * 10, r[2] * 10) for r in store.db.execute("SELECT resref, width, height FROM areas")
+             if isinstance(r[1], int) and isinstance(r[2], int)}
+    for pid, area, x, y in store.db.execute("SELECT id, area, x, y FROM pois WHERE kind='door' AND retired IS NULL"):
+        if area in sizes:
+            w, h = sizes[area]
+            if min(x, w - x, y, h - y) > DOOR_EDGE:
+                deep.setdefault(area, []).append((x, y))
+
+    def at_deep_door(area, x, y):
+        return x is not None and any(math.hypot(dx - x, dy - y) <= DOOR_NEAR for dx, dy in deep.get(area, ()))
+
     return {tuple(sorted((t["from_area"], t["to_area"]))) for t in links
-            if t["via_poi"] in doors
-            and math.hypot(doors[t["via_poi"]][0] - t["from_x"], doors[t["via_poi"]][1] - t["from_y"]) <= DOOR_NEAR
-            and (interior.get(t["from_area"]) is None or interior.get(t["to_area"]) is None)}
+            if at_deep_door(t["from_area"], t["from_x"], t["from_y"])
+            or at_deep_door(t["to_area"], t["to_x"], t["to_y"])}
 
 
 def overlap(world, a, b):

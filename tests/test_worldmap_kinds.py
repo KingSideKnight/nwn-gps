@@ -84,6 +84,26 @@ class DoorOnAnEdge(unittest.TestCase):
         w = worldmap.build(self.st, self.Maps({"city": False}))
         self.assertEqual(w.origin["wood"][0] - w.origin["street"][0], 160.0)
 
+    def test_door_a_tile_in_from_the_edge_is_a_cave_mouth_not_a_gate(self):
+        # Arelith's Jungle Gulch -> Lowland Swamps: both outdoors, the door 14 m in from the east edge
+        self.st.upsert_area("swamp", "swamp", "city", 12, 11, visit=True, server="S")
+        self.st.upsert_poi("street", "door", "Door", None, 146, 69.2, 0)
+        self.st.upsert_poi("swamp", "door", "Door", None, 3.9, 60.8, 0)
+        self.st.add_transition("street", (145.8, 68.4, 0), "swamp", (5.4, 60.9, 0), "S", "S")
+        self.st.add_transition("swamp", (5.4, 60.9, 0), "street", (144.6, 69.1, 0), "S", "S")
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        self.assertNotIn("swamp", w.origin)
+        self.assertIn("swamp", [i[3] for i in w.interiors])
+        self.assertIn("shop", w.origin)                     # the gate 2.5 m from the edge still joins
+
+    def test_cave_door_only_walked_out_of_still_hangs_off(self):
+        self.st.upsert_area("swamp", "swamp", "city", 12, 11, visit=True, server="S")
+        self.st.upsert_poi("street", "door", "Door", None, 146, 69.2, 0)
+        self.st.upsert_poi("swamp", "door", "Door", None, 3.9, 60.8, 0)
+        self.st.add_transition("swamp", (5.4, 60.9, 0), "street", (144.6, 69.1, 0), "S", "S")
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        self.assertNotIn("swamp", w.origin)
+
 
 
 class FullMapRefresh(unittest.TestCase):
