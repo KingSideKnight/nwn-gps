@@ -80,6 +80,20 @@ class SeparatePieces(unittest.TestCase):
         for x in "abe":
             self.assertEqual(w.origin[x], before.origin[x])
 
+    def test_walking_through_a_building_joins_pieces(self):
+        # Brogendenstein Gates -> Golden Hall -> Brogendenstein: the hall isn't on the map
+        self.st.upsert_area("hall", "hall", "t", 4, 4, visit=True, server="S")
+        self.st.upsert_area("hall2", "hall2", "t", 4, 4, visit=True, server="S")
+        self.st.add_transition("b", (40, 40, 0), "hall", (20, 20, 0), "S", "S")
+        self.st.add_transition("hall", (20, 20, 0), "hall2", (20, 20, 0), "S", "S")
+        self.st.add_transition("hall2", (20, 20, 0), "c", (40, 40, 0), "S", "S")
+        w = worldmap.build(self.st)
+        self.assertEqual(w.cluster["c"], w.cluster["a"])
+        self.assertNotIn("hall", w.origin)
+        self.assertEqual(worldmap._overlapping(w, list("abcd")), [])
+        (p, q), = worldmap.join_lines(w, w.cluster["a"])           # door in b to door in c
+        self.assertEqual({p, q}, {w.to_world("b", 40, 40), w.to_world("c", 40, 40)})
+
     def test_teleports_dont_join_pieces(self):
         self.st.add_transition("b", (40, 40, 0), "c", (40, 40, 0), "S", "S", kind="jump", confirmed=True)
         w = worldmap.build(self.st)

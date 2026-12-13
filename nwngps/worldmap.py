@@ -154,20 +154,26 @@ def _attach_pieces(w, door_links):
     show it on its own; now the smaller piece is moved next to the other, its end of the link as
     close to the other end as it fits without covering anything, and the two ends are joined by
     a dashed line. Walked links only, most used first: teleports and server portals (a ship from
-    Cordor to the Southern Peninsula) don't make two places neighbours."""
+    Cordor to the Southern Peninsula) don't make two places neighbours.
+
+    A walk through buildings, caves or tunnels counts too (Brogendenstein Gates -> Golden Hall ->
+    Brogendenstein): areas that aren't on the map join the two doors they're entered by, after
+    every direct link has had its turn."""
     members = {}
     for a, c in w.cluster.items():
         members.setdefault(c, []).append(a)
     walked = sorted((t for t in door_links if (t["kind"] or "walk") == "walk"), key=lambda t: -(t["count"] or 1))
+    ways = [(t["from_area"], (t["from_x"], t["from_y"]), t["to_area"], (t["to_x"], t["to_y"])) for t in walked
+            if t["from_area"] in w.origin and t["to_area"] in w.origin]
+    ways += _ways_through(w, walked)
     while True:
-        for t in walked:
-            a, b = t["from_area"], t["to_area"]
-            ca, cb = w.cluster.get(a), w.cluster.get(b)
-            if ca is not None and cb is not None and ca != cb:
+        for a, pa, b, pb in ways:
+            ca, cb = w.cluster[a], w.cluster[b]
+            if ca != cb:
                 break
         else:
             return
-        ends = {ca: (a, (t["from_x"], t["from_y"])), cb: (b, (t["to_x"], t["to_y"]))}
+        ends = {ca: (a, pa), cb: (b, pb)}
         small, big = sorted((ca, cb), key=lambda c: (len(members[c]), -c))
         (sa, sp), (ba, bp) = ends[small], ends[big]
         here, there = w.to_world(sa, *sp), w.to_world(ba, *bp)
@@ -181,8 +187,42 @@ def _attach_pieces(w, door_links):
         members[keep] += members.pop(gone)
         key = tuple(sorted((a, b)))
         if key not in w.links:
-            w.links[key] = (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"]))
+            w.links[key] = (a, pa, b, pb)
             w.stretched.append(key)
+
+
+def _ways_through(w, walked):
+    """(area, point, area, point) for each pair of doors on the map that a walk through areas
+    off the map (buildings, caves, tunnels) joins: the off-map areas walked between are grouped,
+    and every door into a group from the map is joined to every other one."""
+    off = {}                                   # off-map area -> the group it's in (union-find)
+
+    def root(x):
+        while off[x] != x:
+            off[x] = off[off[x]]
+            x = off[x]
+        return x
+    doors = []                                 # (off-map area, map area, point in the map area)
+    for t in walked:
+        a, b = t["from_area"], t["to_area"]
+        ia, ib = a not in w.origin, b not in w.origin
+        if ia and ib:
+            off.setdefault(a, a)
+            off.setdefault(b, b)
+            off[root(a)] = root(b)
+        elif ib:
+            doors.append((b, a, (t["from_x"], t["from_y"])))
+        elif ia:
+            doors.append((a, b, (t["to_x"], t["to_y"])))
+    groups = {}
+    for i, area, p in doors:
+        off.setdefault(i, i)
+    for i, area, p in doors:
+        g = groups.setdefault(root(i), [])
+        if (area, p) not in g:
+            g.append((area, p))
+    return [(a, pa, b, pb) for g in groups.values() for k, (a, pa) in enumerate(g) for b, pb in g[k + 1:]
+            if a != b]
 
 
 def _door_pairs(store, links, interior):
