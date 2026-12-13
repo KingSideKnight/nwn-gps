@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NWN GPS - free map and GPS for Neverwinter Nights: Enhanced Edition</title>
+<meta name="description" content="A free GPS and world map for Neverwinter Nights: Enhanced Edition multiplayer servers. It maps the world as you play and guides you anywhere you've been with an in-game arrow, distance and live map.">
+<link rel="canonical" href="https://kingsideknight.github.io/nwn-gps/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NWN GPS">
+<meta property="og:title" content="NWN GPS - a GPS for Neverwinter Nights">
+<meta property="og:description" content="Maps the world as you play and gets you back anywhere you've been. Free and open source, for NWN:EE multiplayer.">
+<meta property="og:url" content="https://kingsideknight.github.io/nwn-gps/">
+<meta property="og:image" content="https://kingsideknight.github.io/nwn-gps/images/world-map.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "NWN GPS",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Windows",
+  "description": "A free GPS and world map for Neverwinter Nights: Enhanced Edition multiplayer servers.",
+  "url": "https://kingsideknight.github.io/nwn-gps/",
+  "downloadUrl": "https://github.com/KingSideKnight/nwn-gps/releases/latest",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+}
+</script>
+<style>
+  :root {
+    --bg: #14110d; --panel: #1f1a14; --line: #3a3127; --text: #e9e1d3;
+    --muted: #b3a690; --accent: #d9a441; --accent-dark: #8a6420;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  a { color: var(--accent); }
+  img { max-width: 100%; height: auto; display: block; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header.top { border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  header.top strong { letter-spacing: .04em; }
+  header.top nav a { color: var(--muted); text-decoration: none; margin-left: 20px; font-size: 15px; }
+  header.top nav a:hover { color: var(--text); }
+  .hero { padding: 64px 0 40px; text-align: center; }
+  .hero h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.1; margin: 0 0 16px; }
+  .hero p.lead { font-size: 20px; color: var(--muted); max-width: 680px; margin: 0 auto 28px; }
+  .btn {
+    display: inline-block; background: var(--accent); color: #1a1408; font-weight: 700;
+    padding: 14px 28px; border-radius: 8px; text-decoration: none; font-size: 18px;
+  }
+  .btn:hover { background: #e8b655; }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); margin-left: 10px; }
+  .btn.ghost:hover { border-color: var(--muted); }
+  .small { font-size: 14px; color: var(--muted); margin-top: 14px; }
+  .video { display: block; max-width: 800px; margin: 44px auto 0; position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  section { padding: 56px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 30px; margin: 0 0 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); }
+  .shots { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+  .shots figure { margin: 0; max-width: 320px; }
+  figcaption { color: var(--muted); font-size: 14px; text-align: center; margin-top: 8px; }
+  .wide { margin-top: 36px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  ol.steps { padding-left: 22px; }
+  ol.steps li { margin-bottom: 10px; }
+  table { border-collapse: collapse; width: 100%; max-width: 620px; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  kbd { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: 14px; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin-bottom: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 10px 0 0; }
+  footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--muted); font-size: 14px; }
+  @media (max-width: 560px) {
+    header.top nav a:not(:last-child) { display: none; }
+    .btn.ghost { margin: 12px 0 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <strong>NWN GPS</strong>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#start">Get started</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/KingSideKnight/nwn-gps">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero wrap">
+  <h1>Never get lost in Neverwinter Nights again</h1>
+  <p class="lead">NWN GPS maps the world as you play. Search for any place you or your friends
+    have been and it walks you there, with an arrow, the distance on foot and a live map right in the game.</p>
+  <a class="btn" href="https://github.com/KingSideKnight/nwn-gps/releases/latest">Download for Windows</a>
+  <a class="btn ghost" href="https://github.com/KingSideKnight/nwn-gps/blob/master/USER_GUIDE.md">Read the guide</a>
+  <p class="small">Free and open source &middot; For Neverwinter Nights: Enhanced Edition multiplayer &middot; Works in fullscreen</p>
+
+  <a class="video" href="https://youtu.be/7KMi2kdnPNI" aria-label="Watch the NWN GPS video on YouTube (1:34)">
+    <img src="images/promo-video.jpg" width="800" height="450" alt="NWN GPS video thumbnail">
+  </a>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <div class="grid">
+      <div class="card"><h3>Search and go</h3>
+        <p>Hit <kbd>Ctrl+Shift+F</kbd>, type part of a name (a shop, a door, an area, a map pin) and pick it. The panel points the way, area after area, until you get there.</p></div>
+      <div class="card"><h3>Directions that follow the ground</h3>
+        <p>Routes go along streets, corridors and doorways instead of through walls and water. The distance is how far it really is on foot.</p></div>
+      <div class="card"><h3>A live map in the panel</h3>
+        <p>Drawn from the area's real tile art, with map pins, doors and your saved places. Drag it to look around.</p></div>
+      <div class="card"><h3>A world map that builds itself</h3>
+        <p>Outdoor areas get stitched into one big map as you explore, with buildings at their doors. Click anything on it to go there.</p></div>
+      <div class="card"><h3>Your party on the map</h3>
+        <p>Group members in your area show up as dots, and their summons and companions as smaller ones.</p></div>
+      <div class="card"><h3>Share maps with friends</h3>
+        <p>Export your map and send the file. They import it and get every place you've found. What they've seen themselves always wins.</p></div>
+      <div class="card"><h3>Saved places</h3>
+        <p>Star your home, the bank or that one spot in the woods, and get back in two key presses.</p></div>
+      <div class="card"><h3>Built for real servers</h3>
+        <p>Teleports, deaths and DM moves don't mess up your directions, and when a server changes a map it updates without losing anything. Each server gets its own map.</p></div>
+    </div>
+
+    <div class="shots" style="margin-top:44px">
+      <figure><img src="images/panel-underpassages.png" width="318" height="561" loading="lazy" alt="The in-game panel routing through winding underground passages"><figcaption>Finding the way through winding tunnels</figcaption></figure>
+      <figure><img src="images/panel-city.png" width="315" height="567" loading="lazy" alt="The in-game panel routing around buildings in a city"><figcaption>Routing around buildings in a city</figcaption></figure>
+    </div>
+    <div class="wide"><img src="images/world-map.png" width="1200" height="800" loading="lazy" alt="The full-screen world map with a walking route"></div>
+    <p class="small" style="text-align:center">The full-screen world map (<kbd>Ctrl+Shift+M</kbd>) with a walking route.</p>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Get started in a minute</h2>
+    <ol class="steps">
+      <li>Grab the zip from the <a href="https://github.com/KingSideKnight/nwn-gps/releases/latest">latest release</a> (it's under <strong>Assets</strong>).</li>
+      <li>Unzip it into its own folder and run <strong>NWN-GPS.exe</strong>. Windows might say it doesn't know the program yet: click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+      <li>Start the game like normal and join a server. The panel shows up near the bottom-right corner.</li>
+    </ol>
+    <p>Nothing gets installed. To remove it, delete its folder and <code>Documents\NWN GPS</code>.</p>
+
+    <h2 style="margin-top:40px">Keys</h2>
+    <table>
+      <tr><td><kbd>Ctrl+Shift+F</kbd></td><td>Search for a place, or pick a saved one</td></tr>
+      <tr><td><kbd>Ctrl+Shift+X</kbd></td><td>Clear the destination</td></tr>
+      <tr><td><kbd>Ctrl+Shift+M</kbd></td><td>Full-screen world map</td></tr>
+      <tr><td><kbd>Ctrl+Shift+G</kbd></td><td>Hide or show the panel</td></tr>
+      <tr><td><kbd>Ctrl+Shift+E</kbd> / <kbd>I</kbd></td><td>Export your map / import a friend's</td></tr>
+      <tr><td><kbd>Ctrl+Shift+W</kbd></td><td>Map in its own window (second monitor, TV, tablet)</td></tr>
+    </table>
+    <p class="small">You can change any of these in Settings.</p>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>Does it work on my server?</summary>
+      <p>It should work on any Neverwinter Nights: Enhanced Edition multiplayer server, and each server gets its own map. It's been tested most on one big persistent world, so if something looks off on yours, please open an issue.</p></details>
+    <details><summary>Is it allowed?</summary>
+      <p>That's up to each server. Some servers restrict third-party tools, so check your server's rules before you use it.</p></details>
+    <details><summary>Is it a cheat?</summary>
+      <p>It only shows what the game's own map already shows you, and only places you (or friends who shared their map) have actually been. It doesn't move your character, play for you or change any game files, saves or characters.</p></details>
+    <details><summary>Is it safe? Why does Windows warn me?</summary>
+      <p>The whole thing is open source, so anyone can read every line. Each release lists the zip's SHA-256 so you can check your download. It isn't code-signed yet, which is why Windows warns the first time you run it. Nothing leaves your PC except a once-a-day check for a new version, and you can turn that off. Your CD key and account name are never stored or logged.</p></details>
+    <details><summary>Which game version does it need?</summary>
+      <p>Neverwinter Nights: Enhanced Edition on Windows (Steam, GOG or Beamdog), game build 8193.37-17. On a build it doesn't know, it safely refuses to run until it gets an update.</p></details>
+    <details><summary>How much does it cost?</summary>
+      <p>Nothing. It's free and MIT licensed.</p></details>
+    <details><summary>I found a bug.</summary>
+      <p>Please <a href="https://github.com/KingSideKnight/nwn-gps/issues">open an issue</a> with what happened and the log files from <code>Documents\NWN GPS\logs</code>.</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/KingSideKnight/nwn-gps">Source on GitHub</a> &middot;
+      <a href="https://github.com/KingSideKnight/nwn-gps/blob/master/USER_GUIDE.md">User guide</a> &middot;
+      <a href="https://github.com/KingSideKnight/nwn-gps/blob/master/SECURITY.md">Security</a> &middot;
+      <a href="https://youtu.be/7KMi2kdnPNI">Video</a></p>
+    <p>Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or any server.
+      Neverwinter Nights is a trademark of its owners.</p>
+  </div>
+</footer>
+
+</body>
+</html>
