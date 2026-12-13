@@ -128,6 +128,7 @@ def build(store, maps=None):
                         w.conflicts.append((a, b, round(off, 1)))
         _settle(w, geo, cid)
         cid += 1
+    _attach_pieces(w, door_links)
     # interiors: attach each unplaced area to the first placed area that leads into it
     for t in door_links:
         a, b = t["from_area"], t["to_area"]
@@ -145,6 +146,43 @@ def build(store, maps=None):
                 w.interiors.append((p[0], p[1], p[2], b))
                 changed = True
     return w
+
+
+def _attach_pieces(w, door_links):
+    """Lay each separate piece of land beside the piece it's walked to from. A piece is only
+    reached by stairs, a cave or a door (Arelith's Thousand Stair -> Quarry), so the map could only
+    show it on its own; now the smaller piece is moved next to the other, its end of the link as
+    close to the other end as it fits without covering anything, and the two ends are joined by
+    a dashed line. Walked links only, most used first: teleports and server portals (a ship from
+    Cordor to the Southern Peninsula) don't make two places neighbours."""
+    members = {}
+    for a, c in w.cluster.items():
+        members.setdefault(c, []).append(a)
+    walked = sorted((t for t in door_links if (t["kind"] or "walk") == "walk"), key=lambda t: -(t["count"] or 1))
+    while True:
+        for t in walked:
+            a, b = t["from_area"], t["to_area"]
+            ca, cb = w.cluster.get(a), w.cluster.get(b)
+            if ca is not None and cb is not None and ca != cb:
+                break
+        else:
+            return
+        ends = {ca: (a, (t["from_x"], t["from_y"])), cb: (b, (t["to_x"], t["to_y"]))}
+        small, big = sorted((ca, cb), key=lambda c: (len(members[c]), -c))
+        (sa, sp), (ba, bp) = ends[small], ends[big]
+        here, there = w.to_world(sa, *sp), w.to_world(ba, *bp)
+        _shift(w, members[small], (there[0] - here[0], there[1] - here[1]))
+        clear = _free_shift(w, members[small], members[big], prefer=None)
+        if clear:
+            _shift(w, members[small], clear)
+        keep, gone = min(ca, cb), max(ca, cb)
+        for x in members[gone]:
+            w.cluster[x] = keep
+        members[keep] += members.pop(gone)
+        key = tuple(sorted((a, b)))
+        if key not in w.links:
+            w.links[key] = (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"]))
+            w.stretched.append(key)
 
 
 def _door_pairs(store, links, interior):

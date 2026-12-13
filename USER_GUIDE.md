@@ -183,6 +183,9 @@ its X turns it off again.
   Game worlds don't always fit on flat paper, so when two areas would land on top of each other,
   one of them (with everything beyond it) is moved aside and a **dashed white line** joins the exit
   to where it comes out.
+- Land you only reach by stairs, a cave or a door (not across an edge) is drawn beside the place
+  you reached it from, with a dashed line from the way in to where you come out. Teleports and
+  server portals don't do this, since they don't make two places neighbours.
 - Servers that are split into several linked servers (like Arelith) share one map. Travel between
   them is learned the first time you use a portal (and confirmed the second time).
 

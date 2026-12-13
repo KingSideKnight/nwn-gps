@@ -42,6 +42,51 @@ class WorldMapKinds(unittest.TestCase):
         self.assertTrue(w.conflicts)
 
 
+class SeparatePieces(unittest.TestCase):
+    """Arelith's Thousand Stair -> Quarry: a piece of land reached only by stairs sits beside the
+    piece it's reached from, joined by a dashed line, instead of being a map of its own."""
+
+    def setUp(self):
+        self.patch = mock.patch.object(dbmod, "DATA_DIR", Path(tempfile.mkdtemp()))
+        self.patch.start()
+        self.st = dbmod.Store("w")
+        for a in ("a", "b", "c", "d", "e"):
+            self.st.upsert_area(a, a, "t", 8, 8, visit=True, server="S")
+        self.st.add_transition("a", (40, 79, 0), "b", (40, 1, 0), "S", "S")      # b north of a
+        self.st.add_transition("c", (40, 79, 0), "d", (40, 1, 0), "S", "S")      # d north of c
+
+    def tearDown(self):
+        self.st.close()
+        self.patch.stop()
+
+    def test_stairs_put_the_smaller_piece_beside_the_other(self):
+        self.st.add_transition("b", (40, 40, 0), "c", (79, 40, 0), "S", "S")     # stairs mid-area
+        w = worldmap.build(self.st)
+        self.assertEqual(w.cluster["c"], w.cluster["a"])
+        self.assertEqual(w.cluster["d"], w.cluster["a"])
+        members = [x for x in "abcd"]
+        self.assertEqual(worldmap._overlapping(w, members), [])
+        self.assertEqual(w.origin["d"][1] - w.origin["c"][1], 80.0)            # its own layout kept
+        lines = worldmap.join_lines(w, w.cluster["a"])
+        self.assertEqual(len(lines), 1)
+        (p, q) = lines[0]
+        self.assertLess(((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5, 85.0)  # pushed up close
+
+    def test_bigger_piece_stays_put(self):
+        self.st.add_transition("e", (40, 79, 0), "a", (40, 1, 0), "S", "S")      # a-b-e: 3 areas
+        before = worldmap.build(self.st)
+        self.st.add_transition("c", (40, 40, 0), "b", (40, 40, 0), "S", "S")
+        w = worldmap.build(self.st)
+        for x in "abe":
+            self.assertEqual(w.origin[x], before.origin[x])
+
+    def test_teleports_dont_join_pieces(self):
+        self.st.add_transition("b", (40, 40, 0), "c", (40, 40, 0), "S", "S", kind="jump", confirmed=True)
+        w = worldmap.build(self.st)
+        self.assertNotEqual(w.cluster["c"], w.cluster["a"])
+        self.assertEqual(worldmap.join_lines(w, w.cluster["a"]), [])
+
+
 class DoorOnAnEdge(unittest.TestCase):
     """A shop entered by a door on a street's north edge (Arelith's Emma Lane, a custom tileset
     whose Interior flag can't be read) passes the edge test but isn't the next stretch of land."""
