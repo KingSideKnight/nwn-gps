@@ -123,6 +123,25 @@ MAX_PLACE_NAME = 60
 def db_name(world):
     return "".join(c if c.isalnum() else "_" for c in world.lower())
 
+
+def exit_name(here, there):
+    """Where an exit leads, without the part both area names share:
+    'Barovia - Vallaki - Western Outskirts' -> 'Barovia - Lake Zarovich - Shore' is 'Lake Zarovich - Shore'."""
+    a, b = (here or "").split(" - "), there.split(" - ")
+    i = 0
+    while i < min(len(a), len(b)) - 1 and a[i] == b[i]:
+        i += 1
+    return " - ".join(b[i:])
+
+
+def legacy_world(world):
+    """The name 0.1.15 and earlier gave the same server: only the last two parts of the host,
+    with no port or path (anphillia.pw/nwsync -> anphillia.pw, 142.44.138.113:81 -> 138.113)."""
+    site = world.split("/", 1)[0]
+    if site.startswith("["):                  # IPv6: those were kept whole
+        return site[1:].split("]", 1)[0]
+    return ".".join(site.split(":", 1)[0].split(".")[-2:])
+
 POI_MERGE_DIST = 2.0      # metres: same kind+name closer than this = same POI
 TRANS_MERGE_DIST = 5.0    # metres: same from/to areas with exits this close = same transition
 VIA_MAX_DIST = 6.0        # metres: a pin/door this close to an exit labels the transition
@@ -359,13 +378,52 @@ def latest_world():
     return dbs[0].stem if dbs else None
 
 
+def adopt_legacy(world, server):
+    """Before 0.1.16 some servers' maps were filed under a shorter name (see legacy_world).
+    If this world has no map yet and the old-named one holds only this server's areas, copy it
+    over. The old file stays where it was. Returns the old file's name, or None."""
+    new = DATA_DIR / f"{db_name(world)}.sqlite"
+    old_name = db_name(legacy_world(world))
+    old = DATA_DIR / f"{old_name}.sqlite"
+    if not server or old_name == db_name(world) or new.exists() or not old.exists():
+        return None
+    try:
+        src = sqlite3.connect(f"file:{old.as_posix()}?mode=ro", uri=True, timeout=10)
+        try:
+            tag = src.execute("SELECT value FROM meta WHERE key='world'").fetchone()
+            servers = {r[0] for r in src.execute("SELECT DISTINCT server FROM areas") if r[0]}
+            if (tag and tag[0] != old_name) or servers != {server}:
+                return None                  # someone else's map, or a mix: start fresh
+            tmp = new.with_name(f"{new.stem}.adopting-{secrets.token_hex(4)}")
+            dst = sqlite3.connect(tmp)
+            try:
+                src.backup(dst)
+                dst.execute("PRAGMA journal_mode=DELETE")
+                dst.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('world', ?)", (db_name(world),))
+                dst.commit()
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        try:
+            tmp.rename(new)                  # fails if another part of the GPS got there first
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            return None
+        return old.name
+    except sqlite3.Error:
+        return None
+
+
 class Store:
-    def __init__(self, world=None, path=None):
+    def __init__(self, world=None, path=None, server=None):
         """world: e.g. 'nwnarelith.com' (from the server's NWSync host). None = the most recently
-        used world (handy for the command line)."""
+        used world (handy for the command line). server: the server's name as the game shows
+        it; with it, a map filed under the name older versions used is carried over."""
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.world = world or latest_world() or "unknown"
         world = self.world
+        self.adopted_from = adopt_legacy(world, server) if world != "unknown" and not path else None
         self.path = Path(path) if path else DATA_DIR / f"{db_name(world)}.sqlite"
         self.db = sqlite3.connect(self.path, timeout=10)
         self.db.row_factory = sqlite3.Row
@@ -728,7 +786,10 @@ class Store:
             "SELECT p.kind, p.area, p.name || COALESCE(' ['||p.tag||']','') AS name, p.x, p.y FROM pois p "
             "WHERE (p.name LIKE ? OR p.tag LIKE ?) AND p.name NOT IN ('Door','Window') AND p.retired IS NULL "
             "AND p.kind != ? LIMIT ?", (like, like, PLACE, limit)).fetchall()
-        return list(saved) + list(areas) + list(pois)
+        low = text.lower()
+        exits = [{k: p[k] for k in ("kind", "area", "name", "x", "y")}
+                 for p in self.exit_pins() if low in p["name"].lower()][:limit]
+        return list(saved) + list(areas) + list(pois) + exits
 
     # --- saved places (your own) ----------------------------------------------
     def saved_places(self):
@@ -779,13 +840,49 @@ class Store:
         return {"pois": pois, "sizes": sizes}
 
     def area_pois(self, area):
-        """Current (not retired) pins, doors and your own markers in an area, for drawing."""
-        return self.db.execute("SELECT kind,name,x,y FROM pois WHERE area=? AND retired IS NULL", (area,)).fetchall()
+        """Current (not retired) pins, doors and your own markers in an area, for drawing, plus
+        the GPS's own pins on exits the server left unmarked (see exit_pins)."""
+        rows = self.db.execute("SELECT kind,name,x,y FROM pois WHERE area=? AND retired IS NULL", (area,))
+        return [dict(r) for r in rows] + self.exit_pins(area)
+
+    def exit_pins(self, area=None):
+        """Pins the GPS adds where you've left an area and the server marks nothing there (no pin
+        or door within VIA_MAX_DIST): "To <area>" at the exit, kind "pin" with gps=True and the
+        destination in to_area. They aren't stored: they come from the links, so a link that goes
+        stale takes its pin with it, and shared maps never carry them."""
+        q = ("SELECT t.from_area, t.from_x, t.from_y, t.to_area, a.name AS to_name, f.name AS from_name "
+             "FROM transitions t LEFT JOIN areas a ON a.resref=t.to_area "
+             "LEFT JOIN areas f ON f.resref=t.from_area WHERE t.stale IS NULL AND t.to_area != t.from_area "
+             "AND COALESCE(t.kind, 'walk') IN ('walk', 'portal')" + (" AND t.from_area=?" if area else "")
+             + " ORDER BY t.count DESC, t.id")
+        by_area = {}
+        for r in self.db.execute(q, (area,) if area else ()):
+            by_area.setdefault(r["from_area"], []).append(r)
+        out = []
+        for a, links in by_area.items():
+            marked = self.db.execute("SELECT x, y FROM pois WHERE area=? AND retired IS NULL "
+                                     "AND kind IN ('pin', 'door')", (a,)).fetchall()
+            pins = []
+            for t in links:
+                x, y = t["from_x"], t["from_y"]
+                if any(dist(m[0], m[1], x, y) <= VIA_MAX_DIST for m in marked):
+                    continue                 # the server's own pin or door says where it goes
+                if any(p["to_area"] == t["to_area"] and dist(p["x"], p["y"], x, y) <= VIA_MAX_DIST
+                       for p in pins):
+                    continue                 # the same way out, walked from a slightly different spot
+                pins.append({"kind": "pin", "name": "To " + exit_name(t["from_name"], t["to_name"] or t["to_area"]),
+                             "x": x, "y": y,
+                             "area": a, "to_area": t["to_area"], "gps": True})
+            out += pins
+        return out
 
     def pois_version(self, area):
-        """Changes when a pin / door is added, retired or comes back (the recorder is another process)."""
+        """Changes when a pin / door is added, retired or comes back, or a link out of the area is
+        recorded or goes stale (the recorder is another process)."""
         return (area, *self.db.execute("SELECT SUM(retired IS NULL), MAX(CASE WHEN retired IS NULL THEN id END), "
-                                       "MAX(retired), COUNT(*) FROM pois WHERE area=?", (area,)).fetchone())
+                                       "MAX(retired), COUNT(*) FROM pois WHERE area=?", (area,)).fetchone(),
+                *self.db.execute("SELECT COUNT(*), MAX(id), MAX(stale) FROM transitions WHERE from_area=?",
+                                 (area,)).fetchone())
 
     def transitions(self, include_unconfirmed=False, include_stale=False):
         where = [w for w, on in (("confirmed=1", not include_unconfirmed), ("stale IS NULL", not include_stale)) if on]

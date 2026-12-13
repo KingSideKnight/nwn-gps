@@ -9,6 +9,7 @@ States:
 
 `Session.poll()` returns a Snapshot; call it a few times a second.
 """
+import ipaddress
 import struct
 import threading
 import time
@@ -76,11 +77,26 @@ def check_layout(mem, vtables=None):
 
 
 def world_from(nwsync_url, module_name):
-    host = urlparse(nwsync_url).hostname if nwsync_url else None
-    if host:
-        parts = host.split(".")
-        return ".".join(parts[-2:])          # nwsync.nwnarelith.com -> nwnarelith.com
-    return (module_name or "unknown").lower()
+    """Which map a server gets, from where it serves its NWSync content.
+    nwsync.nwnarelith.com -> nwnarelith.com (linked servers on one site share a map).
+    The path and a non-default port count too, because one site can host several servers'
+    content: anphillia.pw/nwsync is not anphillia.pw. An address without a name keeps all of
+    it: 142.44.138.113:81."""
+    try:
+        u = urlparse(nwsync_url) if nwsync_url else None
+        host, port = (u.hostname, u.port) if u else (None, None)
+    except ValueError:                       # a malformed port
+        host, port = None, None
+    if not host:
+        return (module_name or "unknown").lower()
+    try:
+        ipaddress.ip_address(host)
+        site = f"[{host}]" if ":" in host else host
+    except ValueError:
+        site = ".".join(host.split(".")[-2:])
+    if port and port not in (80, 443):
+        site += f":{port}"
+    return site + u.path.rstrip("/").lower()
 
 
 class _Search:

@@ -517,7 +517,8 @@ class InGame:
         x, y = snap.pos[0], snap.pos[1]
         z = snap.pos[2] if len(snap.pos) > 2 else 0.0
         pins = [p for p in (self.pois if self.pois_area == snap.area else [])
-                if p["kind"] == "pin" and p["name"] and math.hypot(p["x"] - x, p["y"] - y) <= SUGGEST_NEAR]
+                if p["kind"] == "pin" and p["name"] and not p.get("gps")
+                and math.hypot(p["x"] - x, p["y"] - y) <= SUGGEST_NEAR]
         near = min(pins, key=lambda p: math.hypot(p["x"] - x, p["y"] - y)) if pins else None
         suggest = near["name"] if near else self.store.area_name(snap.area)
         return {"area": snap.area, "x": round(x, 1), "y": round(y, 1), "z": z, "suggest": suggest}
@@ -682,7 +683,7 @@ class InGame:
             return
         log(f"world: {snap.world} (was {self.store.world})")
         self.store.close()
-        self.store = Store(snap.world)
+        self.store = Store(snap.world, server=snap.server)
         self.picker = Picker(self.store)
         self.jobs = share.Jobs(self.store.world, self.notify)
         self.nwsync_host = urlparse(snap.nwsync).hostname if snap.nwsync else None

@@ -47,10 +47,12 @@ class Recorder:
         self.dm_logged = False
         self.visit = None           # this area visit: POI ids seen, scans, layout check (end_visit)
 
-    def store(self, world):
+    def store(self, world, server=None):
         if world not in self.stores:
-            self.stores[world] = Store(world)
+            self.stores[world] = Store(world, server=server)
             s = self.stores[world]
+            if s.adopted_from:
+                log(f"world {world}: copied the map filed under {s.adopted_from} by older versions")
             log(f"world {world}: {s.path.name} {s.stats()}")
         return self.stores[world]
 
@@ -74,7 +76,7 @@ class Recorder:
 
     def on_arrival(self, snap):
         self.settings = config.load_settings()     # cheap; lets dm_mode / death_areas change live
-        st = self.store(snap.world)
+        st = self.store(snap.world, snap.server)
         st.upsert_area(snap.area, snap.area_name, snap.tileset, *(snap.size or (None, None)),
                        visit=True, server=snap.server)
         prev = self.last
@@ -150,7 +152,7 @@ class Recorder:
             log(f"  link {tid} out of {v['name']} starts where nothing is any more: not used for directions")
 
     def record_pois(self, snap):
-        st = self.store(snap.world)
+        st = self.store(snap.world, snap.server)
         mem, table = self.session.mem, self.session.table
         if self.visit is None or self.visit["area"] != snap.area or self.visit["world"] != snap.world:
             self.visit = {"world": snap.world, "area": snap.area, "name": snap.area_name, "size": snap.size,

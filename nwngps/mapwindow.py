@@ -252,13 +252,13 @@ class Worker(threading.Thread):
         self.store, self.maps, self.fm, self.nav, self.target, self.area = None, None, None, None, object(), None
         self.last_key = None
 
-    def open_world(self, world):
+    def open_world(self, world, server=None):
         if self.store and (not world or db_name(world) == db_name(self.store.world)):
             return
         if self.store:
             log(f"world: {world} (was {self.store.world})")
             self.store.close()
-        self.store = Store(world) if world else Store()
+        self.store = Store(world, server=server) if world else Store()
         self.maps, self.fm, self.target, self.area, self.area_img = None, None, object(), None, None
 
     def ensure_map(self):
@@ -325,7 +325,7 @@ class Worker(threading.Thread):
         if snap.nwsync and not self.nwsync_host:
             from urllib.parse import urlparse
             self.nwsync_host = urlparse(snap.nwsync).hostname
-        self.open_world(snap.world)
+        self.open_world(snap.world, snap.server)
         self.ensure_map()
         busy = self.handle_inputs(snap)
         tgt = read_target()

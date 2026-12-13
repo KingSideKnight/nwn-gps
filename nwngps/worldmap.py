@@ -736,6 +736,8 @@ def _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels=True, hits
         for p in display_pois(store.area_pois(a)):
             if p["kind"] != "pin" or not p["name"]:
                 continue
+            if p.get("gps") and world.cluster.get(p["to_area"]) == cid:
+                continue      # the GPS's own exit pin: the map already shows where that leads
             if any(math.hypot(p["x"] - x, p["y"] - y) <= PIN_NEAR_DOOR for x, y in doors.get(a, ())):
                 continue      # the building marker there already says where it goes
             wx, wy = world.to_world(a, p["x"], p["y"])
