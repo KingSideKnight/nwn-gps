@@ -93,7 +93,10 @@ def build(store, maps=None):
         (wa, ha), (wb, hb) = size[a], size[b]
         ea = edge_of(t["from_x"], t["from_y"], wa, ha, EXIT_EDGE)
         eb = edge_of(t["to_x"], t["to_y"], wb, hb, ENTRY_EDGE)
-        if (ea and eb == OPPOSITE[ea] and not interior.get(a) and not interior.get(b)
+        # Off one edge onto a side edge that doesn't face it (Arelith's Graveyard west edge ->
+        # Lowland Swamps (South), arriving on its south edge): land next door, but the two maps
+        # don't agree which way round. Placed off the side walked out of, as a weak join.
+        if (ea and eb and not interior.get(a) and not interior.get(b)
                 and tuple(sorted((a, b))) not in through_door):
             key = tuple(sorted((a, b)))
             if ea == "N":
@@ -106,7 +109,7 @@ def build(store, maps=None):
                 off = (-wb, t["from_y"] - t["to_y"])
             axis = "x" if ea in "NS" else "y"        # areas joined N/S can slide east-west, and vice versa
             crossing = (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"]))
-            if key in deep:
+            if key in deep or eb != OPPOSITE[ea]:
                 weak.setdefault(a, []).append((b, off, axis, crossing))
                 weak.setdefault(b, []).append((a, (-off[0], -off[1]), axis, crossing))
                 weak_links.append(t)
@@ -139,10 +142,11 @@ def build(store, maps=None):
                         off = math.hypot(w.origin[b][0] - want[0], w.origin[b][1] - want[1])
                         if off > CONFLICT and a < b:      # each pair once
                             w.conflicts.append((a, b, round(off, 1)))
-            # Only once ordinary crossings are used up: one join through a deep door, to a place
-            # nothing else has put on the map, and only if it lands on open ground. A cave mouth
-            # "beside" its door lands on the land already there (the Quagmire on Lizardfolk Village):
-            # it is left out, and hangs off its door instead.
+            # Only once ordinary crossings are used up (and the land they place has settled): one
+            # weak join, to a place nothing else has put on the map, and only if it lands on open
+            # ground. A cave mouth "beside" its door lands on the land already there (the Quagmire
+            # on Lizardfolk Village): it is left out, and hangs off its door instead.
+            _settle(w, geo, cid)
             def fits(a, b, off):
                 x, y = w.origin[a][0] + off[0], w.origin[a][1] + off[1]
                 box = (x, y, x + size[b][0], y + size[b][1])
@@ -159,7 +163,6 @@ def build(store, maps=None):
             w.links.setdefault(tuple(sorted((a, b))), crossing)
             placed.append(b)
             q.append(b)
-        _settle(w, geo, cid)
         cid += 1
     door_links += [t for t in weak_links if tuple(sorted((t["from_area"], t["to_area"]))) not in w.links]
     _attach_pieces(w, door_links)
@@ -330,6 +333,7 @@ def _settle(w, geo, cid):
         if not moved:
             break
     _separate(w, geo, members)
+    w.stretched[:] = [k for k in w.stretched if w.cluster.get(k[0]) != cid or w.cluster.get(k[1]) != cid]
     for key, (a, _, b, _) in w.links.items():
         if w.cluster.get(a) == cid and w.cluster.get(b) == cid and not _side_by_side(w, a, b):
             w.stretched.append(key)

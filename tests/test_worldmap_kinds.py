@@ -169,6 +169,15 @@ class DoorOnAnEdge(unittest.TestCase):
         self.assertEqual(w.origin["swamp"][0] - w.origin["street"][0], 160.0)
         self.assertNotIn("swamp", [i[3] for i in w.interiors])
 
+    def test_edges_that_dont_face_still_join_off_the_side_walked_out_of(self):
+        # Arelith's Graveyard west edge -> Lowland Swamps (South), arriving on its south edge
+        self.st.upsert_area("marsh", "marsh", "city", 15, 15, visit=True, server="S")
+        self.st.add_transition("street", (4, 55, 0), "marsh", (85.8, 4.7, 0), "S", "S", kind="portal")
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        self.assertEqual(w.cluster["marsh"], w.cluster["street"])
+        self.assertEqual(w.origin["marsh"][0] - w.origin["street"][0], -150.0)
+        self.assertEqual(w.stretched, [])
+
     def test_cave_mouth_onto_land_already_there_hangs_off_its_door(self):
         # the Quagmire, "east" of the Gulch, would sit on Lizardfolk Village
         self._cave()
