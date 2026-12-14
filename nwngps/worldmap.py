@@ -21,6 +21,7 @@ EXIT_EDGE = 20.0     # metres: an exit this close to an edge counts as an edge e
 ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 OVERLAP_TOL = 2.0    # metres: areas overlapping less than this (rounding, waypoints) are fine
+LINE_GAP = 12.0     # metres: joined areas this close still look side by side, so no line
 MIN_SHARED = 10.0    # metres of common edge two joined areas keep when one is slid along it
 DOOR_NEAR = 3.0      # metres: a link leaving this close to a door goes through that door
 DOOR_EDGE = 10.0     # metres: a door further in from every edge than this (one tile) isn't a gate
@@ -163,6 +164,15 @@ def build(store, maps=None):
             w.links.setdefault(tuple(sorted((a, b))), crossing)
             placed.append(b)
             q.append(b)
+        # weak joins between places put on the map some other way are still ways across:
+        # drawn as a line if the two don't end up side by side
+        for a in placed:
+            for b, _off, _axis, crossing in weak.get(a, ()):
+                key = tuple(sorted((a, b)))
+                if w.cluster.get(b) == cid and key not in w.links:
+                    w.links[key] = crossing
+                    if _needs_line(w, a, b):
+                        w.stretched.append(key)
         cid += 1
     door_links += [t for t in weak_links if tuple(sorted((t["from_area"], t["to_area"]))) not in w.links]
     _attach_pieces(w, door_links)
@@ -335,7 +345,7 @@ def _settle(w, geo, cid):
     _separate(w, geo, members)
     w.stretched[:] = [k for k in w.stretched if w.cluster.get(k[0]) != cid or w.cluster.get(k[1]) != cid]
     for key, (a, _, b, _) in w.links.items():
-        if w.cluster.get(a) == cid and w.cluster.get(b) == cid and not _side_by_side(w, a, b):
+        if w.cluster.get(a) == cid and w.cluster.get(b) == cid and _needs_line(w, a, b):
             w.stretched.append(key)
 
 
@@ -387,9 +397,31 @@ def _movers(w, geo, a, b):
 
 
 def _side_by_side(w, a, b):
-    """Do two joined areas still touch along MIN_SHARED metres of edge?"""
+    """Do two joined areas still touch along MIN_SHARED metres of edge, on the side the exit
+    is on? (Pulled about, Arelith's Bramble Woods once touched the Deep Thicket with its east
+    edge, though its west edge is the one that leads there.)"""
     ox, oy = overlap(w, a, b)
-    return min(ox, oy) >= -OVERLAP_TOL and max(ox, oy) >= MIN_SHARED
+    return min(ox, oy) >= -OVERLAP_TOL and max(ox, oy) >= MIN_SHARED and _exit_faces(w, a, b)
+
+
+def _needs_line(w, a, b):
+    """Should join a-b be drawn as a line? Not while the two look side by side: the right way
+    round, touching or nearly (settling can leave a few metres between them)."""
+    ox, oy = overlap(w, a, b)
+    return not (min(ox, oy) >= -LINE_GAP and max(ox, oy) >= MIN_SHARED and _exit_faces(w, a, b))
+
+
+def _exit_faces(w, a, b):
+    link = w.links.get(tuple(sorted((a, b))))
+    if not link or link[0] not in w.size or link[2] not in w.size:
+        return True
+    x, (px, py), y, _ = link
+    side = edge_of(px, py, *w.size[x], ENTRY_EDGE)
+    if not side:
+        return True                 # an exit inside the area: any side will do
+    (x0, y0, x1, y1), (u0, v0, u1, v1) = _box(w, x), _box(w, y)
+    return {"W": u1 <= x0 + OVERLAP_TOL, "E": u0 >= x1 - OVERLAP_TOL,
+            "S": v1 <= y0 + OVERLAP_TOL, "N": v0 >= y1 - OVERLAP_TOL}[side]
 
 
 def _tree(geo, members):

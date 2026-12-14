@@ -178,6 +178,14 @@ class DoorOnAnEdge(unittest.TestCase):
         self.assertEqual(w.origin["marsh"][0] - w.origin["street"][0], -150.0)
         self.assertEqual(w.stretched, [])
 
+    def test_weak_join_between_places_already_on_the_map_keeps_its_line(self):
+        # Bramble Woods -> Cordor Frontier, once the Deep Thicket had put Bramble Woods elsewhere
+        self._cave()
+        self.st.add_transition("park", (159, 50, 0), "swamp", (1, 50, 0), "S", "S")
+        self.st.add_transition("swamp", (60, 108, 0), "street", (60, 2, 0), "S", "S")   # and north of the swamp
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        self.assertIn(("street", "swamp"), w.links)
+
     def test_cave_mouth_onto_land_already_there_hangs_off_its_door(self):
         # the Quagmire, "east" of the Gulch, would sit on Lizardfolk Village
         self._cave()
@@ -187,6 +195,29 @@ class DoorOnAnEdge(unittest.TestCase):
         self.assertNotIn("swamp", w.origin)
         self.assertIn("swamp", [i[3] for i in w.interiors])
         self.assertEqual(w.stretched, [])
+
+
+class JoinLines(unittest.TestCase):
+    """When a join is drawn as a line: not for areas that sit side by side, the right way round."""
+
+    def world(self, b_origin):
+        w = worldmap.World(size={"a": (100.0, 100.0), "b": (100.0, 100.0)})
+        w.origin = {"a": (0.0, 0.0), "b": b_origin}
+        w.links[("a", "b")] = ("a", (2.0, 50.0), "b", (98.0, 50.0))     # a's west edge leads to b
+        return w
+
+    def test_touching_on_the_exit_side_needs_no_line(self):
+        self.assertFalse(worldmap._needs_line(self.world((-100.0, 20.0)), "a", "b"))
+
+    def test_a_small_gap_left_by_settling_needs_no_line(self):
+        self.assertFalse(worldmap._needs_line(self.world((-108.0, 0.0)), "a", "b"))
+
+    def test_touching_on_the_wrong_side_needs_a_line(self):
+        # Arelith's Bramble Woods once touched the Deep Thicket with its east edge
+        self.assertTrue(worldmap._needs_line(self.world((100.0, 0.0)), "a", "b"))
+
+    def test_far_apart_needs_a_line(self):
+        self.assertTrue(worldmap._needs_line(self.world((-160.0, 0.0)), "a", "b"))
 
 
 class FullMapRefresh(unittest.TestCase):
