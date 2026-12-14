@@ -143,26 +143,41 @@ class DoorOnAnEdge(unittest.TestCase):
         w = worldmap.build(self.st, self.Maps({"city": False}))
         self.assertEqual(w.origin["wood"][0] - w.origin["street"][0], 160.0)
 
-    def test_door_a_tile_in_from_the_edge_is_a_cave_mouth_not_a_gate(self):
+    def _cave(self):
         # Arelith's Jungle Gulch -> Lowland Swamps: both outdoors, the door 14 m in from the east edge
         self.st.upsert_area("swamp", "swamp", "city", 12, 11, visit=True, server="S")
         self.st.upsert_poi("street", "door", "Door", None, 146, 69.2, 0)
         self.st.upsert_poi("swamp", "door", "Door", None, 3.9, 60.8, 0)
         self.st.add_transition("street", (145.8, 68.4, 0), "swamp", (5.4, 60.9, 0), "S", "S")
         self.st.add_transition("swamp", (5.4, 60.9, 0), "street", (144.6, 69.1, 0), "S", "S")
+
+    def test_cave_mouth_gives_way_to_an_ordinary_crossing(self):
+        # ...and the swamp really lies east of the park, which an edge walk without a door shows
+        self._cave()
+        self.st.add_transition("park", (159, 50, 0), "swamp", (1, 50, 0), "S", "S")
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        sx, sy = w.origin["street"]
+        self.assertEqual((w.origin["swamp"][0] - sx, w.origin["swamp"][1] - sy), (160.0, -100.0))
+        self.assertNotIn(("street", "swamp"), w.stretched)          # no line across the map
+        self.assertIn("shop", w.origin)                     # the gate 2.5 m from the edge still joins
+
+    def test_gate_well_in_from_the_edge_still_joins_when_nothing_disagrees(self):
+        # Cordor's city gates and the Graveyard Gates sit 15-19 m in from the edge
+        self._cave()
+        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
+        self.assertEqual(w.cluster["swamp"], w.cluster["street"])
+        self.assertEqual(w.origin["swamp"][0] - w.origin["street"][0], 160.0)
+        self.assertNotIn("swamp", [i[3] for i in w.interiors])
+
+    def test_cave_mouth_onto_land_already_there_hangs_off_its_door(self):
+        # the Quagmire, "east" of the Gulch, would sit on Lizardfolk Village
+        self._cave()
+        self.st.upsert_area("village", "village", "city", 12, 12, visit=True, server="S")
+        self.st.add_transition("street", (159, 150, 0), "village", (1, 60, 0), "S", "S")   # east of street
         w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
         self.assertNotIn("swamp", w.origin)
         self.assertIn("swamp", [i[3] for i in w.interiors])
-        self.assertIn("shop", w.origin)                     # the gate 2.5 m from the edge still joins
-
-    def test_cave_door_only_walked_out_of_still_hangs_off(self):
-        self.st.upsert_area("swamp", "swamp", "city", 12, 11, visit=True, server="S")
-        self.st.upsert_poi("street", "door", "Door", None, 146, 69.2, 0)
-        self.st.upsert_poi("swamp", "door", "Door", None, 3.9, 60.8, 0)
-        self.st.add_transition("swamp", (5.4, 60.9, 0), "street", (144.6, 69.1, 0), "S", "S")
-        w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
-        self.assertNotIn("swamp", w.origin)
-
+        self.assertEqual(w.stretched, [])
 
 
 class FullMapRefresh(unittest.TestCase):

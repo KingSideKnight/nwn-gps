@@ -78,6 +78,9 @@ def build(store, maps=None):
     # Most-used links first, so one odd link can't outvote a well-trodden one.
     links = sorted(store.transitions(include_unconfirmed=True), key=lambda t: -(t["count"] or 1))
     through_door = _door_pairs(store, links, interior)
+    deep = _deep_doors(store, links)
+    weak = {}         # like geo, for joins through a door well in from the edge (see _deep_doors)
+    weak_links = []
     for t in links:
         a, b = t["from_area"], t["to_area"]
         kind = t["kind"] or "walk"
@@ -92,6 +95,7 @@ def build(store, maps=None):
         eb = edge_of(t["to_x"], t["to_y"], wb, hb, ENTRY_EDGE)
         if (ea and eb == OPPOSITE[ea] and not interior.get(a) and not interior.get(b)
                 and tuple(sorted((a, b))) not in through_door):
+            key = tuple(sorted((a, b)))
             if ea == "N":
                 off = (t["from_x"] - t["to_x"], ha)
             elif ea == "S":
@@ -101,9 +105,15 @@ def build(store, maps=None):
             else:
                 off = (-wb, t["from_y"] - t["to_y"])
             axis = "x" if ea in "NS" else "y"        # areas joined N/S can slide east-west, and vice versa
+            crossing = (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"]))
+            if key in deep:
+                weak.setdefault(a, []).append((b, off, axis, crossing))
+                weak.setdefault(b, []).append((a, (-off[0], -off[1]), axis, crossing))
+                weak_links.append(t)
+                continue
             geo.setdefault(a, []).append((b, off, axis))
             geo.setdefault(b, []).append((a, (-off[0], -off[1]), axis))
-            joins.setdefault(tuple(sorted((a, b))), (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"])))
+            joins.setdefault(key, crossing)
         else:
             door_links.append(t)
     w = World(size=size, links=joins)
@@ -113,21 +123,45 @@ def build(store, maps=None):
         if start in w.origin:
             continue
         w.origin[start], w.cluster[start] = (0.0, 0.0), cid
+        placed = [start]
         q = deque([start])
-        while q:
-            a = q.popleft()
-            for b, (dx, dy), _axis in geo.get(a, []):
-                want = (w.origin[a][0] + dx, w.origin[a][1] + dy)
-                if b not in w.origin:
-                    w.origin[b] = want
-                    w.cluster[b] = cid
-                    q.append(b)
-                else:
-                    off = math.hypot(w.origin[b][0] - want[0], w.origin[b][1] - want[1])
-                    if off > CONFLICT and a < b:      # each pair once
-                        w.conflicts.append((a, b, round(off, 1)))
+        while True:
+            while q:
+                a = q.popleft()
+                for b, (dx, dy), _axis in geo.get(a, []):
+                    want = (w.origin[a][0] + dx, w.origin[a][1] + dy)
+                    if b not in w.origin:
+                        w.origin[b] = want
+                        w.cluster[b] = cid
+                        placed.append(b)
+                        q.append(b)
+                    else:
+                        off = math.hypot(w.origin[b][0] - want[0], w.origin[b][1] - want[1])
+                        if off > CONFLICT and a < b:      # each pair once
+                            w.conflicts.append((a, b, round(off, 1)))
+            # Only once ordinary crossings are used up: one join through a deep door, to a place
+            # nothing else has put on the map, and only if it lands on open ground. A cave mouth
+            # "beside" its door lands on the land already there (the Quagmire on Lizardfolk Village):
+            # it is left out, and hangs off its door instead.
+            def fits(a, b, off):
+                x, y = w.origin[a][0] + off[0], w.origin[a][1] + off[1]
+                box = (x, y, x + size[b][0], y + size[b][1])
+                return not any(_boxes_hit(box, _box(w, o)) for o in placed)
+            step = next(((a, b, off, axis, crossing) for a in placed
+                         for b, off, axis, crossing in weak.get(a, ())
+                         if b not in w.origin and fits(a, b, off)), None)
+            if not step:
+                break
+            a, b, off, axis, crossing = step
+            w.origin[b], w.cluster[b] = (w.origin[a][0] + off[0], w.origin[a][1] + off[1]), cid
+            geo.setdefault(a, []).append((b, off, axis))
+            geo.setdefault(b, []).append((a, (-off[0], -off[1]), axis))
+            w.links.setdefault(tuple(sorted((a, b))), crossing)
+            placed.append(b)
+            q.append(b)
         _settle(w, geo, cid)
         cid += 1
+    door_links += [t for t in weak_links if tuple(sorted((t["from_area"], t["to_area"]))) not in w.links]
     _attach_pieces(w, door_links)
     # interiors: attach each unplaced area to the first placed area that leads into it
     for t in door_links:
@@ -237,14 +271,16 @@ def _door_pairs(store, links, interior):
            if t["via_poi"] in doors
            and math.hypot(doors[t["via_poi"]][0] - t["from_x"], doors[t["via_poi"]][1] - t["from_y"]) <= DOOR_NEAR
            and (interior.get(t["from_area"]) is None or interior.get(t["to_area"]) is None)}
-    return out | _deep_doors(store, links)
+    return out
 
 
 def _deep_doors(store, links):
     """Pairs of areas (sorted) joined through a door more than DOOR_EDGE metres in from the
-    edge, at either end. A gate between two stretches of land sits in the edge tile; a door a tile
-    or more further in is a cave mouth or a tunnel even when both areas are outdoors (Arelith's
-    Jungle Gulch -> Lowland Swamps: 14 m in, and the swamp really lies north of Lizardfolk Village)."""
+    edge, at either end. That may be a cave mouth or a tunnel even when both areas are outdoors
+    (Arelith's Jungle Gulch -> Lowland Swamps: 14 m in, and the swamp really lies north of
+    Lizardfolk Village), but plenty of real gates sit as far in (Cordor's city gates, the
+    Graveyard Gates: 15-19 m). So these joins are weak: `build` uses one only to place an area
+    nothing else places, never against an ordinary crossing."""
     deep = {}
     sizes = {r[0]: (r[1] * 10, r[2] * 10) for r in store.db.execute("SELECT resref, width, height FROM areas")
              if isinstance(r[1], int) and isinstance(r[2], int)}
