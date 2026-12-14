@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 CONFLICT = 15.0      # metres: a link that would put an already-placed area this far off disagrees
 EXIT_EDGE = 20.0     # metres: an exit this close to an edge counts as an edge exit
 ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
+SAME_DEPTH = 5.0    # metres: an exit this close to as far from two opposite edges is off neither
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 OVERLAP_TOL = 2.0    # metres: areas overlapping less than this (rounding, waypoints) are fine
 LINE_GAP = 12.0     # metres: joined areas this close still look side by side, so no line
@@ -33,6 +34,38 @@ def edge_of(x, y, w_m, h_m, limit):
     d = {"W": x, "E": w_m - x, "S": y, "N": h_m - y}
     k = min(d, key=d.get)
     return k if d[k] <= limit else None
+
+
+def edges_near(x, y, w_m, h_m, limit, any_depth=False):
+    """Every edge within `limit` metres, nearest first: two near a corner. In a narrow area
+    near both opposite edges the clearly nearer one counts; about as near to both (the middle
+    of a small hall), neither says which way the exit leads."""
+    d = {"W": x, "E": w_m - x, "S": y, "N": h_m - y}
+    near = [k for k in d if d[k] <= limit]
+    if not any_depth:
+        near = [k for k in near if OPPOSITE[k] not in near or d[k] < d[OPPOSITE[k]] - SAME_DEPTH]
+    return sorted(near, key=d.get)
+
+
+def crossing_edges(t, size_a, size_b):
+    """(exit edge, entry edge) of a link, either None if not at an edge. An exit near a corner
+    could be off either edge: the one facing the entry edge wins (Arelith's Quagmire -> Bitter
+    Coast leaves 15 m from the west edge and 16.5 m from the north, onto a south edge)."""
+    ea = edges_near(t["from_x"], t["from_y"], *size_a, EXIT_EDGE)
+    eb = edges_near(t["to_x"], t["to_y"], *size_b, ENTRY_EDGE)
+    for x in ea:
+        for y in eb:
+            if y == OPPOSITE[x]:
+                return x, y
+    # one end in a narrow area, about as near two opposite edges: the other end's edge says
+    # which of the two it is
+    for x in ea:
+        if OPPOSITE[x] in edges_near(t["to_x"], t["to_y"], *size_b, ENTRY_EDGE, any_depth=True):
+            return x, OPPOSITE[x]
+    for y in eb:
+        if OPPOSITE[y] in edges_near(t["from_x"], t["from_y"], *size_a, EXIT_EDGE, any_depth=True):
+            return OPPOSITE[y], y
+    return (ea[0] if ea else None), (eb[0] if eb else None)
 
 
 @dataclass
@@ -82,6 +115,7 @@ def build(store, maps=None):
     deep = _deep_doors(store, links)
     weak = {}         # like geo, for joins through a door well in from the edge (see _deep_doors)
     weak_links = []
+    edgewise = set()
     for t in links:
         a, b = t["from_area"], t["to_area"]
         kind = t["kind"] or "walk"
@@ -92,8 +126,9 @@ def build(store, maps=None):
                 door_links.append(t)       # a trusted portal-like jump: a marker, never geography
             continue
         (wa, ha), (wb, hb) = size[a], size[b]
-        ea = edge_of(t["from_x"], t["from_y"], wa, ha, EXIT_EDGE)
-        eb = edge_of(t["to_x"], t["to_y"], wb, hb, ENTRY_EDGE)
+        ea, eb = crossing_edges(t, size[a], size[b])
+        if ea and eb and kind == "portal":
+            edgewise.add(t["id"])          # a server portal at the edge: walking on, not a ship
         # Off one edge onto a side edge that doesn't face it (Arelith's Graveyard west edge ->
         # Lowland Swamps (South), arriving on its south edge): land next door, but the two maps
         # don't agree which way round. Placed off the side walked out of, as a weak join.
@@ -121,9 +156,16 @@ def build(store, maps=None):
         else:
             door_links.append(t)
     w = World(size=size, links=joins)
+    overland = land_walked_into(links, size, interior)
     cid = 0
-    # place biggest components first so cluster 0 is the main map
-    for start in sorted(geo, key=lambda a: -len(geo[a])):
+
+    def starts():
+        # place biggest components first so cluster 0 is the main map
+        yield from sorted(geo, key=lambda a: -len(geo[a]))
+        # then outdoor land walked into that nothing put on the map (a cave mouth onto land
+        # already there): a piece of its own, laid beside where it's reached from below
+        yield from sorted(a for a in overland if a not in w.origin)
+    for start in starts():
         if start in w.origin:
             continue
         w.origin[start], w.cluster[start] = (0.0, 0.0), cid
@@ -175,7 +217,17 @@ def build(store, maps=None):
                         w.stretched.append(key)
         cid += 1
     door_links += [t for t in weak_links if tuple(sorted((t["from_area"], t["to_area"]))) not in w.links]
-    _attach_pieces(w, door_links)
+    _attach_pieces(w, door_links, edgewise)
+    # a walk between two places now on the same map that isn't a join yet (one placed some other
+    # way, a piece joined on above): a join, drawn as a line unless the two sit side by side
+    for t in door_links:
+        a, b = t["from_area"], t["to_area"]
+        key = tuple(sorted((a, b)))
+        if ((t["kind"] or "walk") == "walk" or t["id"] in edgewise) and a != b and key not in w.links \
+                and a in w.origin and b in w.origin and w.cluster[a] == w.cluster[b]:
+            w.links[key] = (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"]))
+            if _needs_line(w, a, b):
+                w.stretched.append(key)
     # interiors: attach each unplaced area to the first placed area that leads into it
     for t in door_links:
         a, b = t["from_area"], t["to_area"]
@@ -195,7 +247,85 @@ def build(store, maps=None):
     return w
 
 
-def _attach_pieces(w, door_links):
+def land_walked_into(links, size, interior):
+    """Outdoor areas that belong on the world map because you walked into them from other
+    outdoor land: across the edge of both, or through caves and buildings in between (Arelith's
+    Brogendenstein Gates -> Golden Hall -> Brogendenstein). Somewhere entered by a door in the
+    middle of an area (a colosseum), a teleport or a ship can hang off where you arrive from."""
+    out = set()
+    group = {}                                  # indoor area -> its group (union-find)
+
+    def root(x):
+        group.setdefault(x, x)
+        while group[x] != x:
+            group[x] = group[group[x]]
+            x = group[x]
+        return x
+    touching = []                               # (indoor area, outdoor area)
+    for t in links:
+        a, b, kind = t["from_area"], t["to_area"], t["kind"] or "walk"
+        if a == b or a not in size or b not in size or kind not in ("walk", "portal"):
+            continue
+        edges = all(crossing_edges(t, size[a], size[b]))
+        if kind == "portal" and not edges:
+            continue                            # a ship or a magic portal
+        ia, ib = interior.get(a), interior.get(b)
+        if ia is False and ib is False:
+            if edges:
+                out.update((a, b))
+        elif ia and ib:
+            group[root(a)] = root(b)
+        elif ia and ib is False:
+            touching.append((a, b))
+        elif ib and ia is False:
+            touching.append((b, a))
+    reach = {}
+    for i, o in touching:
+        reach.setdefault(root(i), set()).add(o)
+    for outs in reach.values():
+        if len(outs) > 1:
+            out |= outs
+    return out
+
+
+def check(world, store, maps=None):
+    """What a player would report as "it didn't link", as text, one line per problem: outdoor
+    land walked into (see land_walked_into) that isn't on the map, a walk between two places on the map that leaves
+    them on separate maps, or neither side by side (the right way round) nor joined by a line,
+    and areas drawn on top of each other. The GPS logs these whenever it builds the map."""
+    areas = {r["resref"]: r for r in store.db.execute("SELECT resref, name, tileset FROM areas")}
+
+    def name(a):
+        return areas[a]["name"] if a in areas else a
+
+    links = store.transitions(include_unconfirmed=True)
+    interior = {a: (maps.is_interior(r["tileset"]) if maps else None) for a, r in areas.items()}
+    out = [f"off the map: {name(a)} (outdoor land walked into)"
+           for a in land_walked_into(links, world.size, interior) if a not in world.origin]
+    for t in links:
+        a, b, kind = t["from_area"], t["to_area"], t["kind"] or "walk"
+        if kind not in ("walk", "portal") or a == b or a not in world.size or b not in world.size:
+            continue
+        if kind == "portal" and not all(crossing_edges(t, world.size[a], world.size[b])):
+            continue                                  # a ship or a magic portal, not a walk
+        if a not in world.origin or b not in world.origin:
+            continue
+        key = tuple(sorted((a, b)))
+        if world.cluster[a] != world.cluster[b]:
+            out.append(f"on separate maps: {name(a)} -> {name(b)}")
+        elif key in world.stretched:
+            continue
+        elif key not in world.links:
+            out.append(f"no line: {name(a)} -> {name(b)} (not on record as a join)")
+        elif _needs_line(world, a, b):
+            out.append(f"no line: {name(a)} -> {name(b)} (apart, or the wrong way round)")
+    for cid in set(world.cluster.values()):
+        for a, b in _overlapping(world, [x for x, c in world.cluster.items() if c == cid]):
+            out.append(f"on top of each other: {name(a)} / {name(b)}")
+    return sorted(set(out))
+
+
+def _attach_pieces(w, door_links, edgewise=()):
     """Lay each separate piece of land beside the piece it's walked to from. A piece is only
     reached by stairs, a cave or a door (Arelith's Thousand Stair -> Quarry), so the map could only
     show it on its own; now the smaller piece is moved next to the other, its end of the link as
@@ -209,7 +339,8 @@ def _attach_pieces(w, door_links):
     members = {}
     for a, c in w.cluster.items():
         members.setdefault(c, []).append(a)
-    walked = sorted((t for t in door_links if (t["kind"] or "walk") == "walk"), key=lambda t: -(t["count"] or 1))
+    walked = sorted((t for t in door_links if (t["kind"] or "walk") == "walk" or t["id"] in edgewise),
+                    key=lambda t: -(t["count"] or 1))
     ways = [(t["from_area"], (t["from_x"], t["from_y"]), t["to_area"], (t["to_x"], t["to_y"])) for t in walked
             if t["from_area"] in w.origin and t["to_area"] in w.origin]
     ways += _ways_through(w, walked)
@@ -220,14 +351,25 @@ def _attach_pieces(w, door_links):
                 break
         else:
             return
-        ends = {ca: (a, pa), cb: (b, pb)}
         small, big = sorted((ca, cb), key=lambda c: (len(members[c]), -c))
-        (sa, sp), (ba, bp) = ends[small], ends[big]
-        here, there = w.to_world(sa, *sp), w.to_world(ba, *bp)
-        _shift(w, members[small], (there[0] - here[0], there[1] - here[1]))
-        clear = _free_shift(w, members[small], members[big], prefer=None)
-        if clear:
-            _shift(w, members[small], clear)
+        # every way between the two pieces: try lining the small piece up on each, pushed clear
+        # along either axis, and keep the spot whose lines are shortest in all (Arelith's Bramble
+        # Woods and Deep Thicket lead into Cordor Frontier and the Western Outskirts both)
+        between = []
+        for x, px, y, py in ways:
+            if {w.cluster[x], w.cluster[y]} == {small, big}:
+                between.append(((x, px), (y, py)) if w.cluster[x] == small else ((y, py), (x, px)))
+        best = _best_spot(w, members[small], members[big], between)
+        if best is None:                          # nothing fits cleanly: the old way
+            (sa, sp), (ba, bp) = between[0]
+            here, there = w.to_world(sa, *sp), w.to_world(ba, *bp)
+            move = (there[0] - here[0], there[1] - here[1])
+            _shift(w, members[small], move)
+            clear = _free_shift(w, members[small], members[big], prefer=None)
+            if clear:
+                _shift(w, members[small], clear)
+        else:
+            _shift(w, members[small], best)
         keep, gone = min(ca, cb), max(ca, cb)
         for x in members[gone]:
             w.cluster[x] = keep
@@ -236,6 +378,39 @@ def _attach_pieces(w, door_links):
         if key not in w.links:
             w.links[key] = (a, pa, b, pb)
             w.stretched.append(key)
+
+
+def _best_spot(w, part, rest, between, reach=600.0, step=20.0):
+    """Shift for piece `part` that clears `rest` with the least line between them in all
+    (`between`: ((area in part, point), (area in rest, point)) per way across), searched in
+    rings out to `reach` metres around each way lined up end to end. None if nothing's clear."""
+    grid = _Grid({k: _box(w, k) for k in rest})
+    boxes = [_box(w, a) for a in part]
+    ends = [(w.to_world(u, *pu), w.to_world(v, *pv)) for (u, pu), (v, pv) in between]
+
+    def cost(dx, dy):
+        return sum(math.hypot(p[0] + dx - q[0], p[1] + dy - q[1]) for p, q in ends)
+    best = None
+    for p, q in ends[:8]:
+        bx, by = q[0] - p[0], q[1] - p[1]
+        rings = int(reach / step)
+        for r in range(rings + 1):
+            if best and r * step - 2 * step > best[0] / max(1, len(ends)):
+                break                       # nothing further out can do better
+            for i in range(-r, r + 1):
+                for dx, dy in ((i, -r), (i, r), (-r, i), (r, i)) if r else ((0, 0),):
+                    sx, sy = bx + dx * step, by + dy * step
+                    if any(grid.hits((b[0] + sx, b[1] + sy, b[2] + sx, b[3] + sy)) for b in boxes):
+                        continue
+                    c = cost(sx, sy)
+                    if best is None or c < best[0] - 0.01:
+                        best = (c, (sx, sy))
+    return best[1] if best else None
+
+
+def _overlapping_between(w, part, rest):
+    grid = _Grid({k: _box(w, k) for k in rest})
+    return any(grid.hits(_box(w, s)) for s in part)
 
 
 def _ways_through(w, walked):
@@ -416,12 +591,13 @@ def _exit_faces(w, a, b):
     if not link or link[0] not in w.size or link[2] not in w.size:
         return True
     x, (px, py), y, _ = link
-    side = edge_of(px, py, *w.size[x], ENTRY_EDGE)
-    if not side:
+    sides = edges_near(px, py, *w.size[x], ENTRY_EDGE)
+    if not sides:
         return True                 # an exit inside the area: any side will do
     (x0, y0, x1, y1), (u0, v0, u1, v1) = _box(w, x), _box(w, y)
-    return {"W": u1 <= x0 + OVERLAP_TOL, "E": u0 >= x1 - OVERLAP_TOL,
-            "S": v1 <= y0 + OVERLAP_TOL, "N": v0 >= y1 - OVERLAP_TOL}[side]
+    faces = {"W": u1 <= x0 + OVERLAP_TOL, "E": u0 >= x1 - OVERLAP_TOL,
+             "S": v1 <= y0 + OVERLAP_TOL, "N": v0 >= y1 - OVERLAP_TOL}
+    return any(faces[k] for k in sides)        # near a corner, either of its edges
 
 
 def _tree(geo, members):

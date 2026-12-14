@@ -3,6 +3,7 @@ the route across areas and the destination. Falls back to the current area's own
 that area isn't linked into the world map yet. Drawn at reduced resolution; the DLL scales
 it to the game window on the GPU."""
 import math
+import time
 
 from PIL import Image, ImageDraw
 
@@ -47,6 +48,7 @@ class FullMap:
     def __init__(self, store, maps):
         self.store, self.maps = store, maps
         self.world, self.cache, self.built_version = None, {}, None
+        self.reported = set()        # world map problems already logged (see rebuild)
         self.pin_labels = True       # pin names on / off (Ctrl+Shift+L, remembered in ui.json)
         # scrolling / zooming: center None = follow you; span None = default zoom
         self.center, self.span, self.view_cid = None, None, None
@@ -125,6 +127,15 @@ class FullMap:
     def rebuild(self):
         self.built_version = self.version()
         self.world = worldmap.build(self.store, self.maps)
+        # anything a player would report as "it didn't link", logged once each, so a bug report
+        # comes with the cause
+        try:
+            for p in worldmap.check(self.world, self.store, self.maps):
+                if p not in self.reported:
+                    self.reported.add(p)
+                    print(time.strftime("%H:%M:%S"), "world map:", p, flush=True)
+        except Exception as e:            # a fault in the check must never stop the map
+            print(time.strftime("%H:%M:%S"), "world map check failed:", repr(e), flush=True)
 
     def refresh(self):
         """Rebuild if the database changed since the last build. Returns the current version."""

@@ -186,15 +186,18 @@ class DoorOnAnEdge(unittest.TestCase):
         w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
         self.assertIn(("street", "swamp"), w.links)
 
-    def test_cave_mouth_onto_land_already_there_hangs_off_its_door(self):
+    def test_cave_mouth_onto_land_already_there_goes_beside_it(self):
         # the Quagmire, "east" of the Gulch, would sit on Lizardfolk Village
         self._cave()
         self.st.upsert_area("village", "village", "city", 12, 12, visit=True, server="S")
         self.st.add_transition("street", (159, 150, 0), "village", (1, 60, 0), "S", "S")   # east of street
         w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
-        self.assertNotIn("swamp", w.origin)
-        self.assertIn("swamp", [i[3] for i in w.interiors])
-        self.assertEqual(w.stretched, [])
+        # not pushed in among the land already there: a piece of its own beside the street,
+        # its way in drawn as a line
+        self.assertEqual(w.cluster["swamp"], w.cluster["street"])
+        self.assertEqual(worldmap._overlapping(w, list(w.origin)), [])
+        self.assertNotIn("swamp", [i[3] for i in w.interiors])
+        self.assertEqual(w.stretched, [("street", "swamp")])
 
 
 class JoinLines(unittest.TestCase):
@@ -218,6 +221,72 @@ class JoinLines(unittest.TestCase):
 
     def test_far_apart_needs_a_line(self):
         self.assertTrue(worldmap._needs_line(self.world((-160.0, 0.0)), "a", "b"))
+
+
+class Crossings(unittest.TestCase):
+    """Which edge a link leaves by and arrives on."""
+
+    def edges(self, f, t, sa=(110.0, 110.0), sb=(110.0, 90.0)):
+        return worldmap.crossing_edges({"from_x": f[0], "from_y": f[1], "to_x": t[0], "to_y": t[1]}, sa, sb)
+
+    def test_corner_exit_takes_the_edge_facing_the_arrival(self):
+        # Arelith's Quagmire -> Bitter Coast: 15 m from the west edge, 16.5 m from the north
+        self.assertEqual(self.edges((15.07, 93.54), (65.0, 14.24)), ("N", "S"))
+
+    def test_middle_of_a_small_hall_is_no_edge(self):
+        self.assertEqual(self.edges((20, 20), (20, 20), (40, 40), (40, 40)), (None, None))
+
+    def test_narrow_area_the_clearly_nearer_edge(self):
+        self.assertEqual(self.edges((108, 50), (15, 40), (110, 110), (40, 90)), ("E", "W"))
+
+    def test_narrow_area_about_as_near_both_takes_the_side_walked_in_from(self):
+        self.assertEqual(self.edges((108, 50), (18, 40), (110, 110), (40, 90)), ("E", "W"))
+
+
+class Check(unittest.TestCase):
+    """worldmap.check finds what a player would report as "it didn't link"."""
+
+    class Maps:
+        def is_interior(self, tileset):
+            return False
+
+    def setUp(self):
+        self.patch = mock.patch.object(dbmod, "DATA_DIR", Path(tempfile.mkdtemp()))
+        self.patch.start()
+        self.st = dbmod.Store("w")
+        for a in "abc":
+            self.st.upsert_area(a, a, "t", 8, 8, visit=True, server="S")
+        self.st.add_transition("a", (40, 79, 0), "b", (40, 1, 0), "S", "S")      # b north of a
+        self.st.add_transition("b", (79, 40, 0), "c", (1, 40, 0), "S", "S")      # c east of b
+
+    def tearDown(self):
+        self.st.close()
+        self.patch.stop()
+
+    def test_a_good_map_has_no_problems(self):
+        w = worldmap.build(self.st, self.Maps())
+        self.assertEqual(worldmap.check(w, self.st, self.Maps()), [])
+
+    def test_land_left_off_the_map(self):
+        w = worldmap.build(self.st, self.Maps())
+        del w.origin["c"], w.cluster["c"]
+        self.assertEqual(worldmap.check(w, self.st, self.Maps()), ["off the map: c (outdoor land walked into)"])
+
+    def test_pulled_apart_without_a_line(self):
+        w = worldmap.build(self.st, self.Maps())
+        w.origin["c"] = (w.origin["c"][0] + 300, w.origin["c"][1])
+        self.assertEqual(worldmap.check(w, self.st, self.Maps()),
+                         ["no line: b -> c (apart, or the wrong way round)"])
+
+    def test_on_separate_maps(self):
+        w = worldmap.build(self.st, self.Maps())
+        w.cluster["c"] = 9
+        self.assertEqual(worldmap.check(w, self.st, self.Maps()), ["on separate maps: b -> c"])
+
+    def test_on_top_of_each_other(self):
+        w = worldmap.build(self.st, self.Maps())
+        w.origin["c"] = w.origin["a"]
+        self.assertIn("on top of each other: a / c", worldmap.check(w, self.st, self.Maps()))
 
 
 class FullMapRefresh(unittest.TestCase):

@@ -184,8 +184,12 @@ its X turns it off again.
   one of them (with everything beyond it) is moved aside and a **dashed white line** joins the exit
   to where it comes out.
 - Land you only reach by stairs, a cave or a door (not across an edge) is drawn beside the place
-  you reached it from, with a dashed line from the way in to where you come out. Teleports and
-  server portals don't do this, since they don't make two places neighbours.
+  you reached it from, with a dashed line from the way in to where you come out. Teleports, ships
+  and magic portals don't do this, since they don't make two places neighbours (walking off the
+  edge of an area into the next server does count).
+- If an outdoor area you walked into doesn't join the world map, or a way between two areas on it
+  isn't shown, the GPS notes it in `Documents\NWN GPS\logs\mapwindow.log` and `ingame.log`
+  (lines starting `world map:`). Please include those lines if you report it.
 - Servers that are split into several linked servers (like Arelith) share one map. Travel between
   them is learned the first time you use a portal (and confirmed the second time).
 
