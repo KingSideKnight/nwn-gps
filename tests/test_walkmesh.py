@@ -164,6 +164,17 @@ class Search(Cached):
         self.assertIsNone(W.find_path(grid, (12.0, 2.0), (18.0, 2.0)))
 
 
+    def test_goal_on_ground_you_cant_reach_leads_to_the_nearest_spot_you_can(self):
+        # Arelith's Ruined Township: a ship's pin on its deck, 22 m off the end of the pier
+        grid = W.np.zeros((int(20 / W.CELL), int(60 / W.CELL)), bool)
+        grid[:, :int(20 / W.CELL)] = True                         # the shore, x 0..20
+        grid[:, int(45 / W.CELL):] = True                         # the deck, x 45..60
+        path = W.find_path(grid, (5.0, 10.0), (55.0, 10.0))
+        self.assertIsNotNone(path)
+        self.assertEqual(path[-1], (55.0, 10.0))                  # still points the rest of the way
+        self.assertTrue(18.0 < path[-2][0] < 20.0, path)          # walking to the water's edge
+        self.assertAlmostEqual(path[-2][1], 10.0, delta=1.0)
+
 # ---- roads -------------------------------------------------------------------------------------------
 SURFACEMAT_GRASS = SURFACEMAT + b"3  Grass 1 1\n"
 GRASS = wok([(-5, -5, 5, 5, 3)])

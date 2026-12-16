@@ -60,8 +60,11 @@ class Recorder:
         """Classify and record one area change."""
         via = st.nearest_poi(prev.area, prev.pos[0], prev.pos[1], max_dist=edges.DOOR_NEAR)
         d = edges.dist(via["x"], via["y"], prev.pos[0], prev.pos[1]) if via else None
-        kind, confirmed = edges.classify(prev.area, prev.area_name, prev.pos, prev.size, prev.server,
-                                         snap.area, snap.area_name, snap.server, d,
+        # the game sometimes hasn't filled in an area's name yet: the one on record, then
+        prev_name = prev.area_name or st.area_name(prev.area)
+        snap_name = snap.area_name or st.area_name(snap.area)
+        kind, confirmed = edges.classify(prev.area, prev_name, prev.pos, prev.size, prev.server,
+                                         snap.area, snap_name, snap.server, d,
                                          self.settings.get("death_areas"))
         if menu_seen and kind == "portal":
             confirmed = False
@@ -71,8 +74,8 @@ class Recorder:
                  "death": "DEATH (never used for directions)", "respawn": "respawn"}[kind]
         if kind == "portal" and not confirmed:
             label += " (unconfirmed: menu seen)"
-        log(f"{'NEW ' if new else ''}{label}: {prev.server}/{prev.area_name} {prev.pos[:2]} -> "
-            f"{snap.server}/{snap.area_name} {snap.pos[:2]}")
+        log(f"{'NEW ' if new else ''}{label}: {prev.server}/{prev_name} {prev.pos[:2]} -> "
+            f"{snap.server}/{snap_name} {snap.pos[:2]}")
 
     def on_arrival(self, snap):
         self.settings = config.load_settings()     # cheap; lets dm_mode / death_areas change live

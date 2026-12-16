@@ -563,10 +563,45 @@ def find_path(grid, start, goal, roads=None):
     cells = astar(grid, a, {b: 0.0}, toward=b, costs=costs)
     if cells is None:
         cells = astar(grid, a, near_cells(grid, *goal, SNAP_GOAL), costs=costs)
+    short = None
+    if cells is None:
+        # on ground you can't get to from here (a ship's deck off the end of a pier): to the
+        # nearest spot you can reach instead, then the line points the rest of the way
+        short = nearest_reachable(grid, a, goal)
+        if short is not None and short != a:
+            cells = astar(grid, a, {short: 0.0}, toward=short, costs=costs)
     if cells is None:
         return None
     turns = [centre(c) for c in straighten(grid, cells, costs)[1:-1]]
+    if short is not None:
+        turns.append(centre(short))
     return [tuple(start)] + turns + [tuple(goal)]
+
+
+def nearest_reachable(grid, start_cell, goal, max_cells=MAX_EXPANSIONS):
+    """The cell you can walk to from start_cell that's nearest goal (x, y in metres)."""
+    H, W = grid.shape
+    Wp = W + 2
+    free = np.pad(grid, 1).ravel().tolist()
+    s = (start_cell[1] + 1) * Wp + start_cell[0] + 1
+    gx, gy = goal[0] / CELL - 0.5 + 1, goal[1] / CELL - 0.5 + 1      # in padded cells
+    seen = {s}
+    todo = [s]
+    best, best_d = s, float("inf")
+    while todo and len(seen) < max_cells:
+        nxt = []
+        for i in todo:
+            y, x = divmod(i, Wp)
+            d = (x - gx) ** 2 + (y - gy) ** 2
+            if d < best_d:
+                best, best_d = i, d
+            for j in (i + 1, i - 1, i + Wp, i - Wp):
+                if free[j] and j not in seen:
+                    seen.add(j)
+                    nxt.append(j)
+        todo = nxt
+    y, x = divmod(best, Wp)
+    return x - 1, y - 1
 
 
 def distances(grid, start, targets, max_expansions=MAX_EXPANSIONS):
@@ -845,9 +880,8 @@ class Paths:
 
     def _ask(self, area, pos, target):
         f = self.failed
-        if f and f[0] == area and _same(f[2], target) and math.dist(f[1], pos) < STRAY \
-                and time.time() - f[3] < RETRY_AFTER:
-            return                                     # just failed from here: don't spin
+        if f and f[0] == area and _same(f[2], target) and time.time() - f[3] < RETRY_AFTER:
+            return                                     # just failed: don't search again as you walk
         w = self.want
         if w and w[0] == area and _same(w[2], target) and math.dist(w[1], pos) < 1.0:
             return

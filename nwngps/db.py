@@ -771,8 +771,29 @@ class Store:
         return self.db.execute("SELECT * FROM areas WHERE resref=?", (resref,)).fetchone()
 
     def area_name(self, resref):
+        """The area's name as shown everywhere. Servers give several areas the same name (Arelith
+        has four "Forest of Despair"): the first one seen keeps it, the others get " #2", " #3"..."""
+        name = self.same_names().get(resref)
+        if name:
+            return name
         a = self.area(resref)
         return (a["name"] if a and a["name"] else resref)
+
+    def same_names(self):
+        """{resref: name with its number} for areas sharing their name with another. Cached
+        until the number of areas changes (the recorder adds them from another process)."""
+        n = self.db.execute("SELECT COUNT(*), MAX(rowid) FROM areas").fetchone()
+        if getattr(self, "_same", (None,))[0] != tuple(n):
+            out = {}
+            groups = {}
+            for r in self.db.execute("SELECT resref, name FROM areas WHERE name IS NOT NULL AND name != '' "
+                                     "ORDER BY first_seen, resref"):
+                groups.setdefault(r["name"], []).append(r["resref"])
+            for name, refs in groups.items():
+                for i, ref in enumerate(refs[1:], 2):
+                    out[ref] = f"{name} #{i}"
+            self._same = (tuple(n), out)
+        return self._same[1]
 
     def search(self, text, limit=20):
         like = f"%{text}%"
@@ -842,8 +863,22 @@ class Store:
     def area_pois(self, area):
         """Current (not retired) pins, doors and your own markers in an area, for drawing, plus
         the GPS's own pins on exits the server left unmarked (see exit_pins)."""
-        rows = self.db.execute("SELECT kind,name,x,y FROM pois WHERE area=? AND retired IS NULL", (area,))
-        return [dict(r) for r in rows] + self.exit_pins(area)
+        rows = [dict(r) for r in self.db.execute("SELECT id,kind,name,x,y FROM pois WHERE area=? AND retired IS NULL",
+                                                 (area,))]
+        same = self.same_names()
+        if same:
+            # a server pin named after where it leads, when that's one of several places with the
+            # same name: which one ("Forest of Despair" -> "Forest of Despair #3")
+            leads = {r[0]: r[1] for r in self.db.execute(
+                "SELECT via_poi, to_area FROM transitions WHERE from_area=? AND via_poi IS NOT NULL AND stale IS NULL "
+                "AND COALESCE(kind, 'walk') IN ('walk', 'portal') ORDER BY count", (area,))}
+            for r in rows:
+                to = leads.get(r["id"])
+                if to in same and r["name"] and same[to].startswith(r["name"] + " #"):
+                    r["name"] = same[to]
+        for r in rows:
+            del r["id"]
+        return rows + self.exit_pins(area)
 
     def exit_pins(self, area=None):
         """Pins the GPS adds where you've left an area and the server marks nothing there (no pin
@@ -870,7 +905,8 @@ class Store:
                 if any(p["to_area"] == t["to_area"] and dist(p["x"], p["y"], x, y) <= VIA_MAX_DIST
                        for p in pins):
                     continue                 # the same way out, walked from a slightly different spot
-                pins.append({"kind": "pin", "name": "To " + exit_name(t["from_name"], t["to_name"] or t["to_area"]),
+                to_name = self.same_names().get(t["to_area"]) or t["to_name"] or t["to_area"]
+                pins.append({"kind": "pin", "name": "To " + exit_name(t["from_name"], to_name),
                              "x": x, "y": y,
                              "area": a, "to_area": t["to_area"], "gps": True})
             out += pins

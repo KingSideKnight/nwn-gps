@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 CONFLICT = 15.0      # metres: a link that would put an already-placed area this far off disagrees
 EXIT_EDGE = 20.0     # metres: an exit this close to an edge counts as an edge exit
 ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
+LABEL_GAP = 6       # pixels kept clear between two area names on one line
 SAME_DEPTH = 5.0    # metres: an exit this close to as far from two opposite edges is off neither
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 OVERLAP_TOL = 2.0    # metres: areas overlapping less than this (rounding, waypoints) are fine
@@ -903,7 +904,11 @@ def home_of(world, area):
 
 
 def short_name(name):
-    """'Cordor (The Walled City) Cultural District' -> 'Cultural District'."""
+    """'Cordor (The Walled City) Cultural District' -> 'Cultural District'. A number telling
+    namesakes apart stays: 'Lowland Swamps (Quagmire) #2' -> 'Lowland Swamps (Quagmire) #2'."""
+    base, sep, num = name.rpartition(" #")
+    if sep and num.isdigit():
+        return short_name(base) + sep + num
     return name.split(") ")[-1] if ") " in name else name
 
 
@@ -975,7 +980,7 @@ def render_view(world, store, maps, cid, view, out_w, out_h, pin_labels=True, hi
             d.text(((left + right) / 2, (top + bottom) / 2 + 16), "map appears after your next visit",
                    font=_font(11), fill=(110, 122, 132, 255), anchor="mm")
         d.rectangle((left, top, right, bottom), outline=(90, 110, 125, 255), width=2)
-        names.append(((left + right) / 2, max(top + 14, 14), short_name(store.area_name(a))))
+        names.append(((left + right) / 2, max(top + 14, 14), short_name(store.area_name(a)), (left, top, right, bottom)))
     _joins(d, world, cid, P)
     names = _place_names(d, names)
     _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels, hits)
@@ -1132,20 +1137,36 @@ def _joins(d, world, cid, P, dash=6.0):
 
 
 def _place_names(d, names):
-    """Move an area name down a line or two if it would run into a name already placed (areas
-    side by side with long names)."""
+    """Where to write each area's name: at the top of its box, or if that runs into a name
+    already placed (areas side by side with long names), further down its box or to one side.
+    A name with no clear spot anywhere in its box is left out at this zoom: written over another
+    it couldn't be read anyway. names: (centre x, top y, name, area box)."""
     f, cells, out, cell = _font(14, True), {}, [], 128
+    W = d.im.size[0]
     span = lambda b: [(i, j) for i in range(int(b[0] // cell), int(b[2] // cell) + 1)
                       for j in range(int(b[1] // cell), int(b[3] // cell) + 1)]
-    for cx, ty, name in names:
-        for y in (ty, ty + 18, ty + 36):
-            box = d.textbbox((cx, y), name, font=f, anchor="mt")
+    for cx, ty, name, area in names:
+        left, top, right, bottom = area
+        w = right - left
+        spots = [(cx, ty), (cx, ty + 18), (cx, ty + 36)]
+        spots += [(cx + dx, y) for y in range(int(ty), int(max(ty, bottom - 16)) + 1, 18)
+                  for dx in (0, -w / 4, w / 4)]
+        for x, y in spots:
+            box = d.textbbox((x, y), name, font=f, anchor="mt")
+            # kept inside the picture: an area at its edge would have its name cut off
+            shift = max(0, 2 - box[0]) - max(0, box[2] - (W - 2))
+            if shift:
+                x += shift
+                box = (box[0] + shift, box[1], box[2] + shift, box[3])
             if not any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3]
                        for c in span(box) for b in cells.get(c, ())):
                 break
+        else:
+            continue
+        box = (box[0] - LABEL_GAP, box[1], box[2] + LABEL_GAP, box[3])     # a little room between names
         for c in span(box):
             cells.setdefault(c, []).append(box)
-        out.append((cx, y, name))
+        out.append((x, y, name))
     return out
 
 
@@ -1186,7 +1207,7 @@ def render(world, store, maps, cid, ppm=1.6, margin=40):
             d.text(((left + right) / 2, (top + bottom) / 2 + 16), "map appears after your next visit",
                    font=_font(11), fill=(110, 122, 132, 255), anchor="mm")
         d.rectangle((left, top, right, bottom), outline=(90, 110, 125, 255), width=2)
-        names.append(((left + right) / 2, top + 14, short_name(store.area_name(a))))
+        names.append(((left + right) / 2, top + 14, short_name(store.area_name(a)), (left, top, right, bottom)))
     _joins(d, world, cid, P)
     names = _place_names(d, names)
     _markers(d, world, store, cid, P, W, H, names)
