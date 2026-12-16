@@ -16,6 +16,11 @@ from dataclasses import dataclass, field
 
 from PIL import Image, ImageDraw, ImageFont
 
+try:
+    import numpy as np
+except ImportError:                    # running from source without numpy: the slow way
+    np = None
+
 CONFLICT = 15.0      # metres: a link that would put an already-placed area this far off disagrees
 EXIT_EDGE = 20.0     # metres: an exit this close to an edge counts as an edge exit
 ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
@@ -28,6 +33,8 @@ MIN_SHARED = 10.0    # metres of common edge two joined areas keep when one is s
 DOOR_NEAR = 3.0      # metres: a link leaving this close to a door goes through that door
 DOOR_EDGE = 10.0     # metres: a door further in from every edge than this (one tile) isn't a gate
 LINE_COST = 40.0     # metres: an extra join drawn as a line counts as this much more line
+TIGHTEN_WORK = 1.5e6  # see _tighten: 1.5 million is about half a second
+LONG_LINE = 1000.0   # metres: a line this long counts double when tightening (see _long)
 MAX_PART = 400       # areas: bigger pieces aren't tried as one block when clearing an overlap
 
 
@@ -229,6 +236,8 @@ def build(store, maps=None):
             w.links[key] = (a, (t["from_x"], t["from_y"]), b, (t["to_x"], t["to_y"]))
             if _needs_line(w, a, b):
                 w.stretched.append(key)
+    for c in set(w.cluster.values()):
+        _tighten(w, c)
     # interiors: attach each unplaced area to the first placed area that leads into it
     for t in door_links:
         a, b = t["from_area"], t["to_area"]
@@ -379,6 +388,162 @@ def _attach_pieces(w, door_links, edgewise=()):
         if key not in w.links:
             w.links[key] = (a, pa, b, pb)
             w.stretched.append(key)
+
+
+def _blocks(w, members):
+    """Areas of a cluster grouped by the joins drawn without a line (side by side): each block
+    can be moved as one without pulling any two of its areas apart."""
+    up = {a: a for a in members}
+
+    def root(x):
+        while up[x] != x:
+            up[x] = up[up[x]]
+            x = up[x]
+        return x
+    for a, _, b, _ in w.links.values():
+        if a in up and b in up and not _needs_line(w, a, b):
+            up[root(a)] = root(b)
+    out = {}
+    for a in members:
+        out.setdefault(root(a), []).append(a)
+    return list(out.values())
+
+
+def _tighten(w, cid, rounds=4):
+    """Shorten the lines. Areas are laid out one join at a time, and a piece joined on late (a cave
+    mouth, a region reached two ways) goes wherever there was room then, so crowded parts of the
+    map end up with long lines (Arelith's Bendir Dale: 768 m). Each block of areas sitting side by
+    side (see _blocks), smallest first, is tried at clear spots near where its lines lead (see
+    _best_place) and moved where they cost least in all (see _long; LINE_COST per line, so landing
+    side by side beats any line). Repeated while it helps: a block moved can make room for
+    another, or join one, and then they move as one. The biggest block stays put. A huge map
+    stops after TIGHTEN_WORK, at the same point every time, so the map doesn't change by itself."""
+    members = [a for a, c in w.cluster.items() if c == cid]
+    if len(members) < 2:
+        return
+    work = 0                                # areas compared, roughly: a huge map stops early
+    for _ in range(rounds):
+        better = False
+        blocks = _blocks(w, members)
+        if len(blocks) < 2:
+            break
+        largest = max(map(len, blocks))
+        for part in sorted(blocks, key=len):
+            if len(part) == largest or len(part) > MAX_PART:
+                continue                    # the rest of the map stays put; everything else moves to it
+            inside = set(part)
+            ways = [(a, b) for a, _, b, _ in w.links.values()
+                    if (a in inside) != (b in inside) and w.cluster.get(a) == cid and w.cluster.get(b) == cid]
+            if not ways:
+                continue
+            work += len(part) * len(members) * min(len(ways), 8) ** 2
+            if work > TIGHTEN_WORK:
+                break
+            spot = _best_place(w, part, [m for m in members if m not in inside], ways)
+            if spot:
+                _shift(w, part, spot)
+                better = True
+        if not better:
+            break
+    w.stretched[:] = [k for k in w.stretched if w.cluster.get(k[0]) != cid]
+    for key, (a, _, b, _) in w.links.items():
+        if w.cluster.get(a) == cid and w.cluster.get(b) == cid and _needs_line(w, a, b):
+            w.stretched.append(key)
+
+
+def _best_place(w, part, rest, ways, nudge=40.0):
+    """Shift for block `part` that leaves its joins `ways` (to areas in `rest`) costing the least
+    line (see _line_len), clear of every area of `rest`; None if none does better than where it is.
+    Tried: each join lined up end to end (side by side, for a crossing at an edge), and a little
+    to either side, each pushed the shortest way clear along x or y."""
+    def cost(sx, sy):
+        _shift(w, part, (sx, sy))
+        c = sum(_long(_line_len(w, a, b)) for a, b in ways)
+        _shift(w, part, (-sx, -sy))
+        return c
+    now = cost(0.0, 0.0)
+    best = None
+    grid = _Grid({k: _box(w, k) for k in rest})
+    boxes = [_box(w, a) for a in part]
+    seen = set()
+    lined = []                      # the shift that lines each way up end to end
+    for a, b in ways[:8]:
+        x, px, y, py = w.links[tuple(sorted((a, b)))]
+        p, q = w.to_world(x, *px), w.to_world(y, *py)
+        lined.append((q[0] - p[0], q[1] - p[1]) if x in part else (p[0] - q[0], p[1] - q[1]))
+    # pulled two ways (Arelith's Cordor Frontier, between Bendir Dale and Cordor): halfway, and
+    # the middle of them all
+    bases = [(bx + ox, by + oy) for bx, by in lined
+             for ox, oy in ((0, 0), (nudge, 0), (-nudge, 0), (0, nudge), (0, -nudge))]
+    bases += [((u[0] + v[0]) / 2, (u[1] + v[1]) / 2) for i, u in enumerate(lined) for v in lined[i + 1:]]
+    if len(lined) > 2:
+        bases.append((sum(u[0] for u in lined) / len(lined), sum(u[1] for u in lined) / len(lined)))
+
+    def free(sx, sy):
+        return not any(grid.hits((b[0] + sx, b[1] + sy, b[2] + sx, b[3] + sy)) for b in boxes)
+    push = _Pusher(boxes, [_box(w, k) for k in rest])
+    for base in bases:
+        spots = [base] if free(*base) else push.clear(*base)
+        for spot in spots:
+            if (round(spot[0], 1), round(spot[1], 1)) in seen:
+                continue
+            seen.add((round(spot[0], 1), round(spot[1], 1)))
+            c = cost(*spot)
+            if c < now - 1.0 and (best is None or c < best[0] - 0.01) and free(*spot):
+                best = (c, spot)
+    return best[1] if best else None
+
+
+class _Pusher:
+    """Where a block of boxes moved by (sx, sy) would be pushed clear of other boxes: the nearest
+    spots each way along x and along y (see _clear_moves), with numpy when it's there."""
+
+    def __init__(self, boxes, rest):
+        self.boxes, self.rest = boxes, rest
+        self.space = _Space.of(rest)
+        if np is not None and rest:
+            self.P, self.R = np.array(boxes, float), np.array(rest, float)
+
+    def clear(self, sx, sy):
+        out = []
+        for i in (0, 1):
+            spans = self._spans_np(i, sx, sy) if np is not None and self.rest else self._spans(i, sx, sy)
+            out += [(sx + d, sy) if i == 0 else (sx, sy + d) for d in _past_runs(spans)]
+        return out
+
+    def _spans(self, i, sx, sy):
+        spans = []
+        for b in self.boxes:
+            sb = (b[0] + sx, b[1] + sy, b[2] + sx, b[3] + sy)
+            for k in self.space.across(i, sb):
+                rb = self.space.boxes[k]
+                lo, hi = rb[i] - sb[i + 2], rb[i + 2] - sb[i]     # touching it from below / above
+                if hi - lo > 2 * OVERLAP_TOL:
+                    spans.append((lo + OVERLAP_TOL, hi - OVERLAP_TOL))
+        return spans
+
+    def _spans_np(self, i, sx, sy):
+        Q, R, j = self.P + (sx, sy, sx, sy), self.R, 1 - i          # j: across the way it moves
+        meet = (np.minimum(Q[:, j + 2, None], R[None, :, j + 2]) - np.maximum(Q[:, j, None], R[None, :, j])) > OVERLAP_TOL
+        lo, hi = R[None, :, i] - Q[:, i + 2, None], R[None, :, i + 2] - Q[:, i, None]
+        meet &= (hi - lo) > 2 * OVERLAP_TOL
+        a, b = lo[meet] + OVERLAP_TOL, hi[meet] - OVERLAP_TOL
+        if not a.size:
+            return []
+        # merged into runs: a new run starts wherever nothing before it reaches that far
+        order = np.argsort(a, kind="stable")
+        a, b = a[order], b[order]
+        reach = np.maximum.accumulate(b)
+        start = np.ones(a.size, bool)
+        start[1:] = a[1:] >= reach[:-1]
+        ends = np.append(np.flatnonzero(start)[1:] - 1, a.size - 1)
+        return list(zip(a[start].tolist(), reach[ends].tolist()))
+
+
+def _long(length):
+    """A line's cost when tightening: a very long line counts for more than two half as long (one
+    line right across the map reads worse than a few short ones)."""
+    return length + length * length / LONG_LINE
 
 
 def _best_spot(w, part, rest, between, reach=600.0, step=20.0):
@@ -594,7 +759,7 @@ def _exit_faces(w, a, b):
     x, (px, py), y, _ = link
     sides = edges_near(px, py, *w.size[x], ENTRY_EDGE)
     if not sides:
-        return True                 # an exit inside the area: any side will do
+        return False                # stairs or a door mid-area: never "next door", always a line
     (x0, y0, x1, y1), (u0, v0, u1, v1) = _box(w, x), _box(w, y)
     faces = {"W": u1 <= x0 + OVERLAP_TOL, "E": u0 >= x1 - OVERLAP_TOL,
              "S": v1 <= y0 + OVERLAP_TOL, "N": v0 >= y1 - OVERLAP_TOL}
@@ -731,8 +896,8 @@ class _Space:
     """Where every area of a cluster sits, indexed by bands: what could this box run into, moving
     along x, or along y? Built once per move."""
 
-    def __init__(self, w, members):
-        self.boxes = {m: _box(w, m) for m in members}
+    def __init__(self, w, members, boxes=None):
+        self.boxes = boxes if boxes is not None else {m: _box(w, m) for m in members}
         self.paths = {}
         self.bands = ({}, {})          # [0]: by y cell, for moves along x; [1]: by x cell, for moves along y
         f = self._cell
@@ -742,9 +907,21 @@ class _Space:
             for j in range(f(b[0]), f(b[2]) + 1):
                 self.bands[1].setdefault(j, []).append(k)
 
+    @classmethod
+    def of(cls, boxes):
+        """An index of plain boxes (no areas)."""
+        return cls(None, None, dict(enumerate(boxes)))
+
     @staticmethod
     def _cell(v):
         return int(math.floor(v / _Grid.CELL))
+
+    def across(self, axis, box):
+        """Areas that `box` would run into somewhere if moved far enough along `axis`."""
+        lo, hi = (box[1], box[3]) if axis == 0 else (box[0], box[2])
+        j = 1 if axis == 0 else 0
+        ks = {k for c in range(self._cell(lo), self._cell(hi) + 1) for k in self.bands[axis].get(c, ())}
+        return [k for k in ks if min(hi, self.boxes[k][j + 2]) - max(lo, self.boxes[k][j]) > OVERLAP_TOL]
 
     def in_path(self, axis, key):
         """Areas that area `key` would run into somewhere if moved far enough along `axis`."""
@@ -765,10 +942,22 @@ def _free_shift(w, part, rest, prefer, only=None, space=None):
     a third less, and `only` (0: x, 1: y) allows that axis alone. None if there is none. `space`
     (a _Space of part and rest, as placed now) saves rebuilding the index when many pieces are
     tried against the same map."""
+    best = None
+    for i, d in _clear_moves(w, part, rest, only, space, axes=True):
+        score = abs(d) * (1.0 if i == prefer else 1.5)
+        if best is None or score < best[0]:
+            best = (score, (d, 0.0) if i == 0 else (0.0, d))
+    return best[1] if best else None
+
+
+def _clear_moves(w, part, rest, only=None, space=None, axes=False):
+    """The nearest spots each way along x and along y where `part` is clear of `rest` (pushed up
+    against whatever it runs into): up to four (dx, dy), or (axis, distance) with axes=True.
+    (0, 0) if it's clear already."""
     if space is None:
         space = _Space(w, list(part) + list(rest))
     part = set(part)
-    best = None
+    out = []
     for i in (0, 1) if only is None else (only,):
         # every move along this axis that would overlap something in the way by more than
         # OVERLAP_TOL, merged into runs
@@ -781,34 +970,39 @@ def _free_shift(w, part, rest, prefer, only=None, space=None):
                     lo, hi = rb[i] - sb[i + 2], rb[i + 2] - sb[i]     # touching it from below / above
                     if hi - lo > 2 * OVERLAP_TOL:
                         spans.append((lo + OVERLAP_TOL, hi - OVERLAP_TOL))
-        merged = []
-        for lo, hi in sorted(spans):
-            if merged and lo < merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], hi)
-            else:
-                merged.append([lo, hi])
-        # nearest clear spot each way: just past the run we're in (pushed up against whatever
-        # ends it), unless the next run starts right there, then past that one, and so on
-        j = bisect.bisect_left([m[0] for m in merged], 0.0)       # runs from j on start at or after 0
-        k = j - 1 if j > 0 and merged[j - 1][1] > 0.0 else j
-        while k < len(merged):
-            d = merged[k][1] + OVERLAP_TOL
-            if d > OVERLAP_TOL and not (k + 1 < len(merged) and merged[k + 1][0] < d):
-                break
-            k += 1
-        ups = [merged[k][1] + OVERLAP_TOL] if k < len(merged) else []
-        k = j - 1
-        while k >= 0:
-            d = merged[k][0] - OVERLAP_TOL
-            if d < -OVERLAP_TOL and not (k > 0 and merged[k - 1][1] > d):
-                break
-            k -= 1
-        downs = [merged[k][0] - OVERLAP_TOL] if k >= 0 else []
-        for d in ups + downs:
-            score = abs(d) * (1.0 if i == prefer else 1.5)
-            if best is None or score < best[0]:
-                best = (score, (d, 0.0) if i == 0 else (0.0, d))
-    return best[1] if best else None
+        out += [(i, d) for d in _past_runs(spans)]
+    if not axes:
+        out = [(d, 0.0) if i == 0 else (0.0, d) for i, d in out]
+    return out
+
+
+def _past_runs(spans):
+    """Given the moves along one axis that would run into something (spans, open intervals), the
+    nearest moves each way that don't: up to two distances."""
+    merged = []
+    for lo, hi in sorted(spans):
+        if merged and lo < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi])
+    # nearest clear spot each way: just past the run we're in (pushed up against whatever
+    # ends it), unless the next run starts right there, then past that one, and so on
+    j = bisect.bisect_left([m[0] for m in merged], 0.0)       # runs from j on start at or after 0
+    k = j - 1 if j > 0 and merged[j - 1][1] > 0.0 else j
+    while k < len(merged):
+        d = merged[k][1] + OVERLAP_TOL
+        if d > OVERLAP_TOL and not (k + 1 < len(merged) and merged[k + 1][0] < d):
+            break
+        k += 1
+    ups = [merged[k][1] + OVERLAP_TOL] if k < len(merged) else []
+    k = j - 1
+    while k >= 0:
+        d = merged[k][0] - OVERLAP_TOL
+        if d < -OVERLAP_TOL and not (k > 0 and merged[k - 1][1] > d):
+            break
+        k -= 1
+    downs = [merged[k][0] - OVERLAP_TOL] if k >= 0 else []
+    return ups + downs
 
 
 def _slide(w, geo, members, mover, other):

@@ -145,5 +145,54 @@ class RandomWorlds(unittest.TestCase):
         self.run_seeds(range(200, 205), rows=8, cols=9, jitter=10.0)
 
 
+class Tightening(unittest.TestCase):
+    """The pass that pulls blocks of areas closer together (worldmap._tighten)."""
+
+    def setUp(self):
+        self.patch = mock.patch.object(dbmod, "DATA_DIR", Path(tempfile.mkdtemp()))
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    @staticmethod
+    def line_length(w):
+        return sum(math.dist(p, q) for c in set(w.cluster.values()) for p, q in worldmap.join_lines(w, c))
+
+    def test_lines_get_shorter_and_fewer(self):
+        before = after = lines_before = lines_after = 0
+        for seed in range(300, 320):
+            st = dbmod.Store(f"t{seed}")
+            try:
+                make_world(st, seed, rows=6, cols=7, jitter=35.0)
+                with mock.patch.object(worldmap, "_tighten", lambda w, cid: None):
+                    w = worldmap.build(st, Maps())
+                before += self.line_length(w)
+                lines_before += len(w.stretched)
+                w = worldmap.build(st, Maps())
+                after += self.line_length(w)
+                lines_after += len(w.stretched)
+                self.assertEqual(worldmap.check(w, st, Maps()), [])
+            finally:
+                st.close()
+        self.assertLess(after, before * 0.9)
+        self.assertLessEqual(lines_after, lines_before)
+
+    def test_same_map_every_time_with_or_without_numpy(self):
+        for seed in range(320, 326):
+            st = dbmod.Store(f"n{seed}")
+            try:
+                make_world(st, seed, rows=6, cols=7, jitter=35.0)
+                one, two = worldmap.build(st, Maps()), worldmap.build(st, Maps())
+                with mock.patch.object(worldmap, "np", None):
+                    plain = worldmap.build(st, Maps())
+            finally:
+                st.close()
+            self.assertEqual(one.origin, two.origin)
+            for a, (x, y) in one.origin.items():
+                self.assertAlmostEqual(plain.origin[a][0], x, places=6)
+                self.assertAlmostEqual(plain.origin[a][1], y, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()

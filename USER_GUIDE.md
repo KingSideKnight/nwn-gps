@@ -182,9 +182,11 @@ its X turns it off again.
 - Outdoor areas are joined into a world map automatically; buildings appear as markers at their doors.
   Game worlds don't always fit on flat paper, so when two areas would land on top of each other,
   one of them (with everything beyond it) is moved aside and a **dashed white line** joins the exit
-  to where it comes out.
+  to where it comes out. The map then pulls the pieces back together as close as they'll fit, so
+  the lines stay short.
 - Land you only reach by stairs, a cave or a door (not across an edge) is drawn beside the place
-  you reached it from, with a dashed line from the way in to where you come out. Teleports, ships
+  you reached it from, with a dashed line from the way in to where you come out. Stairs or a door
+  in the middle of an area always get a line, even when the two areas end up side by side. Teleports, ships
   and magic portals don't do this, since they don't make two places neighbours (walking off the
   edge of an area into the next server does count).
 - If an outdoor area you walked into doesn't join the world map, or a way between two areas on it

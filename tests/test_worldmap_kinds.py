@@ -192,12 +192,13 @@ class DoorOnAnEdge(unittest.TestCase):
         self.st.upsert_area("village", "village", "city", 12, 12, visit=True, server="S")
         self.st.add_transition("street", (159, 150, 0), "village", (1, 60, 0), "S", "S")   # east of street
         w = worldmap.build(self.st, self.Maps({"city": False, "custom": False}))
-        # not pushed in among the land already there: a piece of its own beside the street,
-        # its way in drawn as a line
+        # not pushed in among the land already there: a piece of its own, then moved up beside
+        # the street's east edge (where its cave mouth is), below the village, so no line
         self.assertEqual(w.cluster["swamp"], w.cluster["street"])
         self.assertEqual(worldmap._overlapping(w, list(w.origin)), [])
         self.assertNotIn("swamp", [i[3] for i in w.interiors])
-        self.assertEqual(w.stretched, [("street", "swamp")])
+        self.assertAlmostEqual(w.origin["swamp"][0] - w.origin["street"][0], 160.0, delta=worldmap.OVERLAP_TOL)
+        self.assertEqual(w.stretched, [])
 
 
 class JoinLines(unittest.TestCase):
