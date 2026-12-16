@@ -183,7 +183,8 @@ its X turns it off again.
   Game worlds don't always fit on flat paper, so when two areas would land on top of each other,
   one of them (with everything beyond it) is moved aside and a **dashed white line** joins the exit
   to where it comes out. The map then pulls the pieces back together as close as they'll fit, so
-  the lines stay short.
+  the lines stay short and, where there's room, don't cross other areas. When a line has to cross
+  one, it runs on a dark track so you can still follow it over the other area's map.
 - Land you only reach by stairs, a cave or a door (not across an edge) is drawn beside the place
   you reached it from, with a dashed line from the way in to where you come out. Stairs or a door
   in the middle of an area always get a line, even when the two areas end up side by side. Teleports, ships

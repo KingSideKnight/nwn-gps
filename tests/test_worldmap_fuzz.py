@@ -178,6 +178,32 @@ class Tightening(unittest.TestCase):
         self.assertLess(after, before * 0.9)
         self.assertLessEqual(lines_after, lines_before)
 
+    def test_fewer_lines_across_other_areas(self):
+        # a line drawn over some other area reads as a join to that area (Arelith's Lake Benwick)
+        def crossed(w):
+            return sum(len(worldmap.crossings(w, c)) for c in set(w.cluster.values()))
+        before = after = 0
+        for seed in range(300, 320):
+            st = dbmod.Store(f"x{seed}")
+            try:
+                make_world(st, seed, rows=6, cols=7, jitter=35.0)
+                with mock.patch.object(worldmap, "CROSS_COST", 0.0):
+                    before += crossed(worldmap.build(st, Maps()))
+                w = worldmap.build(st, Maps())
+                after += crossed(w)
+                self.assertEqual(worldmap.check(w, st, Maps()), [])
+            finally:
+                st.close()
+        self.assertLess(after, before)
+
+    def test_line_across_a_box(self):
+        box = (0.0, 0.0, 100.0, 100.0)
+        self.assertTrue(worldmap._seg_hits((-50, 50), (150, 50), box))      # right through
+        self.assertTrue(worldmap._seg_hits((-50, -40), (60, 60), box))      # across a corner
+        self.assertFalse(worldmap._seg_hits((-50, 0), (150, 0), box))       # along its edge
+        self.assertFalse(worldmap._seg_hits((100, 50), (150, 50), box))     # starting on its edge
+        self.assertFalse(worldmap._seg_hits((-50, 150), (150, 120), box))   # passing by
+
     def test_same_map_every_time_with_or_without_numpy(self):
         for seed in range(320, 326):
             st = dbmod.Store(f"n{seed}")

@@ -35,6 +35,9 @@ DOOR_EDGE = 10.0     # metres: a door further in from every edge than this (one 
 LINE_COST = 40.0     # metres: an extra join drawn as a line counts as this much more line
 TIGHTEN_WORK = 1.5e6  # see _tighten: 1.5 million is about half a second
 LONG_LINE = 1000.0   # metres: a line this long counts double when tightening (see _long)
+CROSS_COST = 300.0   # metres: a line drawn across some other area counts as this much more line
+RING_PART, RING_REACH, RING_STEP = 12, 400.0, 20.0   # see _best_place: blocks searched all round
+RING_WORK = 6e4      # see _tighten: areas looked at searching all round; 60,000 is about 0.15 s
 MAX_PART = 400       # areas: bigger pieces aren't tried as one block when clearing an overlap
 
 
@@ -415,14 +418,16 @@ def _tighten(w, cid, rounds=4):
     map end up with long lines (Arelith's Bendir Dale: 768 m). Each block of areas sitting side by
     side (see _blocks), smallest first, is tried at clear spots near where its lines lead (see
     _best_place) and moved where they cost least in all (see _long; LINE_COST per line, so landing
-    side by side beats any line). Repeated while it helps: a block moved can make room for
+    side by side beats any line; CROSS_COST per line run across some other area). Repeated while it helps: a block moved can make room for
     another, or join one, and then they move as one. The biggest block stays put. A huge map
-    stops after TIGHTEN_WORK, at the same point every time, so the map doesn't change by itself."""
+    stops after TIGHTEN_WORK (and searching all round after RING_WORK), at the same point every
+    time, so the map doesn't change by itself."""
     members = [a for a, c in w.cluster.items() if c == cid]
     if len(members) < 2:
         return
     work = 0                                # areas compared, roughly: a huge map stops early
-    for _ in range(rounds):
+    tried = []                              # areas looked at searching all round (see _best_place)
+    for round_ in range(rounds):
         better = False
         blocks = _blocks(w, members)
         if len(blocks) < 2:
@@ -439,7 +444,8 @@ def _tighten(w, cid, rounds=4):
             work += len(part) * len(members) * min(len(ways), 8) ** 2
             if work > TIGHTEN_WORK:
                 break
-            spot = _best_place(w, part, [m for m in members if m not in inside], ways)
+            spot = _best_place(w, part, [m for m in members if m not in inside], ways,
+                               ring=not round_ and sum(tried) < RING_WORK, tried=tried)
             if spot:
                 _shift(w, part, spot)
                 better = True
@@ -451,20 +457,54 @@ def _tighten(w, cid, rounds=4):
             w.stretched.append(key)
 
 
-def _best_place(w, part, rest, ways, nudge=40.0):
+def _best_place(w, part, rest, ways, nudge=40.0, ring=True, tried=None):
     """Shift for block `part` that leaves its joins `ways` (to areas in `rest`) costing the least
     line (see _line_len), clear of every area of `rest`; None if none does better than where it is.
     Tried: each join lined up end to end (side by side, for a crossing at an edge), and a little
-    to either side, each pushed the shortest way clear along x or y."""
-    def cost(sx, sy):
-        _shift(w, part, (sx, sy))
-        c = sum(_long(_line_len(w, a, b)) for a, b in ways)
-        _shift(w, part, (-sx, -sy))
-        return c
-    now = cost(0.0, 0.0)
-    best = None
+    to either side, each pushed the shortest way clear along x or y; if a line still runs across
+    some other area and `ring`, every clear spot out to RING_REACH all round. `tried`: a list the
+    number of areas looked at searching all round is added to."""
     grid = _Grid({k: _box(w, k) for k in rest})
     boxes = [_box(w, a) for a in part]
+    inside = set(part)
+    others = [_join_line(w, k) for k in w.links if k[0] not in inside and k[1] not in inside
+              and k[0] in grid.boxes and k[1] in grid.boxes and _needs_line(w, *k)]
+    others = [(p, q, (min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1]))) for p, q in others]
+    outer = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    spent = [0]                     # boxes looked at, for _tighten's count of work done
+
+    def score(sx, sy, limit=math.inf):
+        """(line cost, lines run across another area) with the block moved by (sx, sy); stops
+        counting once it all costs `limit` or more."""
+        _shift(w, part, (sx, sy))
+        lengths = [_line_len(w, a, b) for a, b in ways]
+        c, n = sum(map(_long, lengths)), 0
+        if c >= limit:
+            _shift(w, part, (-sx, -sy))
+            return c, 0
+        for (a, b), length in zip(ways, lengths):
+            if length:                      # a line: does it run across some other area?
+                p, q = _join_line(w, tuple(sorted((a, b))))
+                n += len(_crossed(grid, p, q, (a, b), spent))
+                n += sum(_seg_hits(p, q, _box(w, x)) for x in part if x not in (a, b))
+                if c + CROSS_COST * n >= limit:
+                    break                   # costs too much already
+        _shift(w, part, (-sx, -sy))
+        if c + CROSS_COST * n >= limit:
+            return c, n
+        o = (outer[0] + sx, outer[1] + sy, outer[2] + sx, outer[3] + sy)
+        spent[0] += len(others) // 8 + len(part)
+        near = [(p, q) for p, q, s in others if s[0] < o[2] and s[2] > o[0] and s[1] < o[3] and s[3] > o[1]]
+        if near:                            # other lines the block would now sit on
+            moved = [(b[0] + sx, b[1] + sy, b[2] + sx, b[3] + sy) for b in boxes]
+            n += sum(_seg_hits(p, q, b) for p, q in near for b in moved)
+        return c, n
+
+    def cost(sx, sy, limit=math.inf):
+        c, n = score(sx, sy, limit)
+        return c + CROSS_COST * n
+    now = cost(0.0, 0.0)
+    best = None
     seen = set()
     lined = []                      # the shift that lines each way up end to end
     for a, b in ways[:8]:
@@ -480,6 +520,7 @@ def _best_place(w, part, rest, ways, nudge=40.0):
         bases.append((sum(u[0] for u in lined) / len(lined), sum(u[1] for u in lined) / len(lined)))
 
     def free(sx, sy):
+        spent[0] += len(boxes)
         return not any(grid.hits((b[0] + sx, b[1] + sy, b[2] + sx, b[3] + sy)) for b in boxes)
     push = _Pusher(boxes, [_box(w, k) for k in rest])
     for base in bases:
@@ -488,10 +529,73 @@ def _best_place(w, part, rest, ways, nudge=40.0):
             if (round(spot[0], 1), round(spot[1], 1)) in seen:
                 continue
             seen.add((round(spot[0], 1), round(spot[1], 1)))
-            c = cost(*spot)
+            c = cost(*spot, limit=min(now, best[0]) if best else now)
             if c < now - 1.0 and (best is None or c < best[0] - 0.01) and free(*spot):
                 best = (c, spot)
+    if ring and len(part) <= RING_PART and score(*(best[1] if best else (0.0, 0.0)))[1]:
+        # still a line across some other area, which reads as a join to that area (Arelith's Lake
+        # Benwick landed past the Lower Mountains, its line from the Southern Crossroads drawn
+        # right over them): look all round each lined-up spot for one where the line runs clear.
+        # (Not there, nothing better: the Crossroads is boxed in, so the line stays, drawn on a
+        # dark track that shows over any ground; see _joins.)
+        spent[0] = 0
+        for bx, by in lined[:2]:
+            for r in range(1, int(RING_REACH / RING_STEP) + 1):
+                if best and (r - 1) * RING_STEP > best[0]:
+                    break                   # every spot further out costs more line than that
+                for i in range(-r, r + 1):
+                    for dx, dy in ((i, -r), (i, r), (-r, i), (r, i)):
+                        spot = (bx + dx * RING_STEP, by + dy * RING_STEP)
+                        if not free(*spot):
+                            continue
+                        c = cost(*spot, limit=min(now, best[0]) if best else now)
+                        if c < now - 1.0 and (best is None or c < best[0] - 0.01):
+                            best = (c, spot)
+        if tried is not None:
+            tried.append(spent[0])
     return best[1] if best else None
+
+
+def _join_line(w, key):
+    """The line for join `key`, exit to entry, in world metres."""
+    a, pa, b, pb = w.links[key]
+    return w.to_world(a, *pa), w.to_world(b, *pb)
+
+
+def _seg_hits(p, q, box):
+    """Does the segment p-q run through `box` (not just along or onto its edge)?"""
+    t0, t1 = 0.0, 1.0
+    for d, lo, hi, s in ((q[0] - p[0], box[0], box[2], p[0]), (q[1] - p[1], box[1], box[3], p[1])):
+        lo, hi = lo + OVERLAP_TOL, hi - OVERLAP_TOL
+        if lo >= hi:
+            return False
+        if abs(d) < 1e-9:
+            if not lo < s < hi:
+                return False
+            continue
+        u, v = (lo - s) / d, (hi - s) / d
+        t0, t1 = max(t0, min(u, v)), min(t1, max(u, v))
+        if t0 >= t1:
+            return False
+    return True
+
+
+def _crossed(grid, p, q, ends=(), spent=None):
+    """Areas in `grid` (other than `ends`) that the line p-q runs across. `spent`: a one-item
+    list the number of areas looked at is added to."""
+    span = (min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1]))
+    keys = {k for c in grid._cells(span) for k in grid.cells.get(c, ())}
+    if spent is not None:
+        spent[0] += len(keys)
+    return [k for k in keys if k not in ends and _seg_hits(p, q, grid.boxes[k])]
+
+
+def crossings(world, cid):
+    """Lines of cluster `cid` drawn across some other area: (join, area crossed). Some can't be
+    helped (the land doesn't fit on a flat map), but each reads as a join to the wrong area."""
+    grid = _Grid({a: _box(world, a) for a, c in world.cluster.items() if c == cid})
+    return [(k, x) for k in world.stretched if world.cluster.get(k[0]) == cid
+            for x in sorted(_crossed(grid, *_join_line(world, k), ends=k))]
 
 
 class _Pusher:
@@ -1321,10 +1425,13 @@ def _joins(d, world, cid, P, dash=6.0):
     for (ax, ay), (bx, by) in join_lines(world, cid):
         (x0, y0), (x1, y1) = P(ax, ay), P(bx, by)
         n = max(1, int(math.hypot(x1 - x0, y1 - y0) / dash))
+        # one unbroken dark track under the dashes: a line run across another area's map stays
+        # plain to see over pale ground (Arelith's Lake Benwick line over the Lower Mountains
+        # vanished with only the dashes edged in black)
+        d.line((x0, y0, x1, y1), fill=(0, 0, 0, 255), width=7)
         for i in range(0, n, 2):
             seg = (x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n,
                    x0 + (x1 - x0) * min(i + 1, n) / n, y0 + (y1 - y0) * min(i + 1, n) / n)
-            d.line(seg, fill=(0, 0, 0, 255), width=5)
             d.line(seg, fill=(232, 238, 242, 255), width=3)
         for x, y in ((x0, y0), (x1, y1)):
             d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=(232, 238, 242, 255), outline=(0, 0, 0, 255))
