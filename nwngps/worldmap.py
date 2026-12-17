@@ -24,6 +24,7 @@ except ImportError:                    # running from source without numpy: the 
 CONFLICT = 15.0      # metres: a link that would put an already-placed area this far off disagrees
 EXIT_EDGE = 20.0     # metres: an exit this close to an edge counts as an edge exit
 ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
+LINE_PAD = 6         # pixels: room kept between an area's name and a dashed line (see _place_names)
 LABEL_GAP = 6       # pixels kept clear between two area names on one line
 SAME_DEPTH = 5.0    # metres: an exit this close to as far from two opposite edges is off neither
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
@@ -1280,7 +1281,7 @@ def render_view(world, store, maps, cid, view, out_w, out_h, pin_labels=True, hi
         d.rectangle((left, top, right, bottom), outline=(90, 110, 125, 255), width=2)
         names.append(((left + right) / 2, max(top + 14, 14), short_name(store.area_name(a)), (left, top, right, bottom)))
     _joins(d, world, cid, P)
-    names = _place_names(d, names)
+    names = _place_names(d, names, [(P(*a), P(*b)) for a, b in join_lines(world, cid)])
     _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels, hits)
     _names(d, names)
     return img, P
@@ -1318,15 +1319,31 @@ class _Taken(list):
 
 def _label(d, x, y, text, taken, size=11):
     """Outlined gold label to the right of (x, y), unless it would overlap one already drawn.
+    If it would sit on a dashed line (taken.lines, pixel ends: the pin at an exit with a line
+    leading off to the right), to the left instead where that's clear.
     `taken`: the boxes drawn so far, a plain list or a _Taken (faster with many labels)."""
     f = _font(size)
-    box = d.textbbox((x + 7, y), text, font=f, anchor="lm")
-    box = (box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1)
-    near = taken.near(box) if isinstance(taken, _Taken) else taken
-    if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in near):
+    lines = getattr(taken, "lines", ())
+    fits = []
+    for xy, anchor in (((x + 7, y), "lm"), ((x - 7, y), "rm")):
+        box = d.textbbox(xy, text, font=f, anchor=anchor)
+        box = (box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1)
+        near = taken.near(box) if isinstance(taken, _Taken) else taken
+        if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in near):
+            if anchor == "lm":
+                return                      # no room on its own side: left out, as ever
+            continue
+        fits.append((xy, anchor, box))
+        if not any(_seg_hits(p, q, box) for p, q in lines):
+            fits = fits[-1:]
+            break
+        if not lines:
+            break
+    if not fits:
         return
+    xy, anchor, box = fits[0]
     taken.append(box)
-    _outlined(d, (x + 7, y), text, f, "lm", ((-1, 0), (1, 0), (0, -1), (0, 1)), GOLD)
+    _outlined(d, xy, text, f, anchor, ((-1, 0), (1, 0), (0, -1), (0, 1)), GOLD)
 
 
 def _outlined(d, xy, text, f, anchor, outline, fill):
@@ -1357,6 +1374,7 @@ def _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels=True, hits
     leaves out the pins' names (building names stay)."""
     from .panel import STAR, display_pois, star
     taken = _Taken(d.textbbox((cx, ty), name, font=_font(14, True), anchor="mt") for cx, ty, name in names)
+    taken.lines = [(P(*a), P(*b)) for a, b in join_lines(world, cid)]
     visible = lambda px, py: -20 <= px < out_w + 20 and -20 <= py < out_h + 20
     shown, on_top = _in_view(world, cid, P, out_w, out_h)
     stars = []                # your saved places: their names claim space before any other label
@@ -1437,11 +1455,13 @@ def _joins(d, world, cid, P, dash=6.0):
             d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=(232, 238, 242, 255), outline=(0, 0, 0, 255))
 
 
-def _place_names(d, names):
+def _place_names(d, names, lines=()):
     """Where to write each area's name: at the top of its box, or if that runs into a name
     already placed (areas side by side with long names), further down its box or to one side.
     A name with no clear spot anywhere in its box is left out at this zoom: written over another
-    it couldn't be read anyway. names: (centre x, top y, name, area box)."""
+    it couldn't be read anyway. Names keep off the dashed `lines` (pixel ends) too where there's
+    a spot that does (Arelith's Lower Mountains had its name written right over the line from
+    the Southern Crossroads to Lake Benwick, hiding it). names: (centre x, top y, name, area box)."""
     f, cells, out, cell = _font(14, True), {}, [], 128
     W = d.im.size[0]
     span = lambda b: [(i, j) for i in range(int(b[0] // cell), int(b[2] // cell) + 1)
@@ -1452,6 +1472,7 @@ def _place_names(d, names):
         spots = [(cx, ty), (cx, ty + 18), (cx, ty + 36)]
         spots += [(cx + dx, y) for y in range(int(ty), int(max(ty, bottom - 16)) + 1, 18)
                   for dx in (0, -w / 4, w / 4)]
+        first = None                        # the first spot clear of other names
         for x, y in spots:
             box = d.textbbox((x, y), name, font=f, anchor="mt")
             # kept inside the picture: an area at its edge would have its name cut off
@@ -1459,11 +1480,17 @@ def _place_names(d, names):
             if shift:
                 x += shift
                 box = (box[0] + shift, box[1], box[2] + shift, box[3])
-            if not any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3]
-                       for c in span(box) for b in cells.get(c, ())):
+            if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3]
+                   for c in span(box) for b in cells.get(c, ())):
+                continue
+            first = first or (x, y, box)
+            pad = (box[0] - LINE_PAD, box[1] - LINE_PAD, box[2] + LINE_PAD, box[3] + LINE_PAD)
+            if not any(_seg_hits(p, q, pad) for p, q in lines):
                 break
         else:
-            continue
+            if first is None:
+                continue
+            x, y, box = first
         box = (box[0] - LABEL_GAP, box[1], box[2] + LABEL_GAP, box[3])     # a little room between names
         for c in span(box):
             cells.setdefault(c, []).append(box)
@@ -1510,7 +1537,7 @@ def render(world, store, maps, cid, ppm=1.6, margin=40):
         d.rectangle((left, top, right, bottom), outline=(90, 110, 125, 255), width=2)
         names.append(((left + right) / 2, top + 14, short_name(store.area_name(a)), (left, top, right, bottom)))
     _joins(d, world, cid, P)
-    names = _place_names(d, names)
+    names = _place_names(d, names, [(P(*a), P(*b)) for a, b in join_lines(world, cid)])
     _markers(d, world, store, cid, P, W, H, names)
     _names(d, names)
     return img, P

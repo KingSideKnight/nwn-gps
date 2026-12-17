@@ -321,3 +321,22 @@ class PinLabels(unittest.TestCase):
         worldmap._label(d, 14, 52, "Tavern", taken)          # on top of the first: skipped
         worldmap._label(d, 10, 80, "Caravan", taken)         # clear of it: drawn
         self.assertEqual(len(taken), 2)
+
+    def test_labels_keep_off_dashed_lines(self):
+        # Arelith's Lower Mountains had its name, and the exit pin its label, written right over the
+        # line from the Southern Crossroads to Lake Benwick, hiding it
+        from PIL import Image, ImageDraw
+        from nwngps import worldmap
+        d = ImageDraw.Draw(Image.new("RGBA", (400, 300)))
+        line = [((100, 106), (390, 106))]
+        taken = worldmap._Taken()
+        taken.lines = line
+        worldmap._label(d, 100, 106, "Road to Light Keep", taken)    # line leads off to the right
+        self.assertLess(taken[0][2], 100)                            # so the label went left
+        names = worldmap._place_names(d, [(250, 100, "Skull Crags (Lower Mountains)", (150, 100, 350, 280))], line)
+        (x, y, _), = names
+        box = d.textbbox((x, y), "Skull Crags (Lower Mountains)", font=worldmap._font(14, True), anchor="mt")
+        self.assertFalse(worldmap._seg_hits(*line[0], box))
+        # with nowhere clear of the line, the name is still written
+        self.assertEqual(len(worldmap._place_names(d, [(250, 100, "Name", (150, 100, 350, 112))],
+                                                   [((150, 106), (350, 106))])), 1)
