@@ -175,6 +175,26 @@ class Search(Cached):
         self.assertTrue(18.0 < path[-2][0] < 20.0, path)          # walking to the water's edge
         self.assertAlmostEqual(path[-2][1], 10.0, delta=1.0)
 
+    def test_a_belt_of_trees_is_crossed_through_its_pair_of_doors(self):
+        # Arelith's Bramble Woods (North): the exit's side of the trees is reached through a door on
+        # either side of them, where the road runs up to each; the trees' walkmesh is solid between
+        grid = W.np.zeros((int(60 / W.CELL), int(60 / W.CELL)), bool)
+        grid[:, :int(25 / W.CELL)] = True                         # your side, x 0..25
+        grid[:, int(37 / W.CELL):] = True                         # the exit's side, x 37..60
+        doors = [(24.0, 50.0), (38.0, 50.0), (5.0, 5.0)]          # a pair, and one on its own
+        self.assertEqual(W.door_pairs(grid, doors), [((24.0, 50.0), (38.0, 50.0))])
+        path = W.find_path(grid, (10.0, 10.0), (55.0, 10.0), doors=doors)
+        self.assertEqual((path[0], path[-1]), ((10.0, 10.0), (55.0, 10.0)))
+        i = path.index((24.0, 50.0))
+        self.assertEqual(path[i + 1], (38.0, 50.0))               # in at one door, out at the other
+        self.assertTrue(all(x <= 25 for x, _y in path[:i]) and all(x >= 37 for x, _y in path[i + 1:]))
+        # without the doors: up to the trees, then the line the rest of the way, as before
+        self.assertTrue(all(x <= 25 for x, _y in W.find_path(grid, (10.0, 10.0), (55.0, 10.0))[:-1]))
+        # doors with open ground between are just doors, and doors far apart aren't a pair
+        grid[:, :] = True
+        self.assertEqual(W.door_pairs(grid, doors), [])
+        self.assertEqual(W.door_pairs(grid[:, :1], [(0.2, 1.0), (0.2, 1.0 + W.DOOR_GAP + 1)]), [])
+
 # ---- roads -------------------------------------------------------------------------------------------
 SURFACEMAT_GRASS = SURFACEMAT + b"3  Grass 1 1\n"
 GRASS = wok([(-5, -5, 5, 5, 3)])

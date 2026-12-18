@@ -226,8 +226,10 @@ you can walk, so the route goes along streets, corridors and doorways instead of
 water. The arrow points at the next turn, and the distance is how far it is on foot. The first
 time you enter an area it takes a moment (about a second) to work out; after that it's instant.
 It doesn't know about furniture, crates or people (they aren't part of the tiles), so expect the
-odd small detour, and a locked door looks like an open doorway. Where an area's tiles can't be
-read, directions fall back to a straight line.
+odd small detour, and a locked door looks like an open doorway. Where the only way to a spot is
+through a pair of doors facing each other across a wall or a belt of trees, the route goes in at
+one and out at the other, once you've seen both doors. Where an area's tiles can't be read,
+directions fall back to a straight line.
 
 **Outdoors, the line keeps to the roads.** Tilesets mark which tiles a road runs through, so the
 walking line follows the road where there is one, unless that's a long way round (cutting a corner

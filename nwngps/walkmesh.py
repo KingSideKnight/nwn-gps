@@ -58,6 +58,7 @@ DIRT_RATIO = 3.0                       # ... and this many times its share every
 DIRT_FILL = 0.3                        # a road tile with less dirt than this much of its band: use the band
 DIST_VERSION = 1                       # ... and the walking-distance tables
 GRID_STRETCH = 1.04                    # 8-direction grid steps vs a straight line: about 4% longer on average
+DOOR_GAP = 20.0                        # metres: two doors this close with no way between are a way through
 HERE_MOVED = 10.0                      # metres you move before the distances from you are worked out again
 # A background search hands the interpreter back every 512 cells: otherwise each database call the game
 # loop makes can wait a whole Windows timer tick (15.6 ms) to get it back.
@@ -551,10 +552,51 @@ def straighten(grid, cells, costs=None):
     return out
 
 
-def find_path(grid, start, goal, roads=None):
+def door_pairs(grid, doors):
+    """Pairs of doors ((x, y), (x, y)) that are a way through: each the other's nearest door,
+    within DOOR_GAP, with no walkable ground straight between them (Arelith's Bramble Woods
+    (North): a door on either side of a belt of trees, the road running up to each, and the
+    trees' walkmesh solid between). Only tried for ground you can't otherwise reach (find_path):
+    a building's rooms, each door with the next one past a wall, are joined on foot anyway."""
+    snapped = {}
+    for d in doors:
+        d = (float(d[0]), float(d[1]))
+        c = snap(grid, *d, SNAP_START)
+        if c is not None:
+            snapped.setdefault(d, c)                   # the same door recorded twice: once
+    pts = list(snapped)
+
+    def nearest(p):
+        others = [q for q in pts if q != p]
+        return min(others, key=lambda q: math.dist(p, q)) if others else None
+    out = []
+    for i, p in enumerate(pts):
+        q = nearest(p)
+        if (q is not None and pts.index(q) > i and nearest(q) == p and math.dist(p, q) <= DOOR_GAP
+                and not line_clear(grid, snapped[p], snapped[q])):
+            out.append((p, q))
+    return out
+
+
+def _leg(grid, a, goal, costs):
+    """Cells from cell a to goal (x, y): to its walkable spot, else as near it as can be reached
+    within SNAP_GOAL; None if neither."""
+    b = snap(grid, *goal, SNAP_GOAL)
+    if b is None:
+        return None
+    cells = astar(grid, a, {b: 0.0}, toward=b, costs=costs)
+    return cells if cells is not None else astar(grid, a, near_cells(grid, *goal, SNAP_GOAL), costs=costs)
+
+
+def _cells_len(cells):
+    return sum(math.dist(u, v) for u, v in zip(cells, cells[1:])) * CELL
+
+
+def find_path(grid, start, goal, roads=None, doors=()):
     """[(x, y), ...] in metres from start to goal along walkable ground, or None. The path ends
     at the walkable spot nearest the goal, or if that can't be reached (a walled-off corner),
-    as near the goal as you can get. roads: road cells to keep to where that isn't a long way round."""
+    through a pair of doors (see door_pairs), or as near the goal as you can get. roads: road
+    cells to keep to where that isn't a long way round. doors: (x, y) of the area's doors."""
     a = snap(grid, *start, SNAP_START)
     b = snap(grid, *goal, SNAP_GOAL)
     if a is None or b is None:
@@ -563,6 +605,23 @@ def find_path(grid, start, goal, roads=None):
     cells = astar(grid, a, {b: 0.0}, toward=b, costs=costs)
     if cells is None:
         cells = astar(grid, a, near_cells(grid, *goal, SNAP_GOAL), costs=costs)
+    if cells is None and doors:
+        # cut off on foot: through a door on this side and out of its pair on the far side
+        best = None
+        for p, q in door_pairs(grid, doors):
+            for u, v in ((p, q), (q, p)):
+                there = _leg(grid, a, u, costs)
+                out = snap(grid, *v, SNAP_START)
+                on = _leg(grid, out, goal, costs) if there and out else None
+                if on:
+                    n = _cells_len(there) + math.dist(u, v) + _cells_len(on)
+                    if best is None or n < best[0]:
+                        best = (n, there, u, v, on)
+        if best:
+            _, there, u, v, on = best
+            mid = [tuple(u), tuple(v)]
+            return ([tuple(start)] + [centre(c) for c in straighten(grid, there, costs)[1:-1]] + mid
+                    + [centre(c) for c in straighten(grid, on, costs)[1:-1]] + [tuple(goal)])
     short = None
     if cells is None:
         # on ground you can't get to from here (a ship's deck off the end of a pier): to the
@@ -757,6 +816,7 @@ class Paths:
         self.here = None                               # (area, pos, {target: metres or None}) from you
         self.here_want = None                          # (area, pos, targets): distances from you to work out
         self.prefer_roads = True                       # the "prefer_roads" setting (see set_prefer_roads)
+        self.doors = {}                                # area -> ((x, y), ...) doors a path may go through
 
     def set_prefer_roads(self, on):
         """Keep to roads where there are some (the setting). A change finds the path again."""
@@ -766,6 +826,19 @@ class Paths:
                 return
             self.prefer_roads = on
             self.route, self.failed = None, None
+
+    def set_doors(self, area, doors):
+        """The doors in `area` a path on foot may go through (see door_pairs). A change finds the
+        path again."""
+        doors = tuple((float(x), float(y)) for x, y in doors)
+        with self.lock:
+            if self.doors.get(area) == doors:
+                return
+            self.doors[area] = doors
+            if self.route and self.route.area == area:
+                self.route = None
+            if self.failed and self.failed[0] == area:
+                self.failed = None
 
     def set_area(self, area, layout, host=None):
         """The area you're in now and its tile layout (None: unknown, straight lines)."""
@@ -946,7 +1019,9 @@ class Paths:
 
     def _find(self, want, grid, roads=None):
         t0 = time.time()
-        points = find_path(grid, want[1], want[2], roads) if grid is not None else None
+        with self.lock:
+            doors = self.doors.get(want[0], ())
+        points = find_path(grid, want[1], want[2], roads, doors) if grid is not None else None
         with self.lock:
             if self.want != want:
                 self.wake.set()                        # asked for something else meanwhile

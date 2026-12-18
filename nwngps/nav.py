@@ -12,6 +12,7 @@ from . import route as R
 
 ARRIVE_DIST = 4.0      # metres from the destination counts as arrived
 REPLAN_EVERY = 3.0     # seconds
+DOORS_EVERY = 2.0      # seconds between looks for doors the recorder has added
 SWITCH_MIN, SWITCH_SHARE = 20.0, 0.10   # a new route must be this much shorter (metres, share) to switch to it
 FILL_AREAS = 200       # areas (nearest first) whose walking distances are worked out in the background
 
@@ -198,6 +199,15 @@ class Navigator:
             g.status, g.line1, g.line2 = "ARRIVED", f"Arrived: {self.dest['name']}", ""
             return g
         g.status = "NAV"
+        if self.paths and (snap.area != getattr(self, "_doors_area", None)
+                           or time.time() - self._doors_t > DOORS_EVERY):
+            # the doors a path may go through, looked up again now and then: the recorder (another
+            # process) adds doors as you come across them
+            self._doors_area, self._doors_t = snap.area, time.time()
+            version = self.store.pois_version(snap.area)
+            if version != getattr(self, "_doors_version", None):
+                self._doors_version = version
+                self.paths.set_doors(snap.area, self.store.area_doors(snap.area))
         walk = self.paths.walk(snap.area, (x, y), g.target) if self.paths else None
         if walk:                         # on foot: head for the next turn; the distance is walking
             g.path, g.distance = walk.points, walk.length

@@ -140,6 +140,9 @@ class FakePaths:
     def walk(self, *a):
         return None
 
+    def set_doors(self, area, doors):
+        pass
+
     def cost(self, area, frm, to):
         return self.table.get((area, tuple(to)))
 

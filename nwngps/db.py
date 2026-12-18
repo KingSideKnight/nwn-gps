@@ -912,6 +912,14 @@ class Store:
             out += pins
         return out
 
+    def area_doors(self, area):
+        """(x, y) of the doors in an area that aren't known to lead to another area: the ones a
+        path on foot may go through (see walkmesh.door_pairs)."""
+        return [(r[0], r[1]) for r in self.db.execute(
+            "SELECT x, y FROM pois p WHERE area=? AND kind='door' AND retired IS NULL AND NOT EXISTS "
+            "(SELECT 1 FROM transitions t WHERE t.via_poi=p.id AND t.to_area != t.from_area AND t.stale IS NULL) "
+            "ORDER BY id", (area,))]
+
     def pois_version(self, area):
         """Changes when a pin / door is added, retired or comes back, or a link out of the area is
         recorded or goes stale (the recorder is another process)."""
