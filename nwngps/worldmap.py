@@ -1288,6 +1288,7 @@ def render_view(world, store, maps, cid, view, out_w, out_h, pin_labels=True, hi
 
 
 GOLD = (242, 201, 76, 255)
+INDOOR = (80, 170, 255, 255)   # markers for places off the world map (buildings, caves, dungeons)
 PIN_NEAR_DOOR = 8.0      # metres: a pin this close to a building marker is that marker's label
 
 
@@ -1317,8 +1318,8 @@ class _Taken(list):
         return (b for c in self._span(box) for b in self.cells.get(c, ()))
 
 
-def _label(d, x, y, text, taken, size=11):
-    """Outlined gold label to the right of (x, y), unless it would overlap one already drawn.
+def _label(d, x, y, text, taken, size=11, fill=GOLD):
+    """Outlined label (gold unless `fill`) to the right of (x, y), unless it would overlap one already drawn.
     If it would sit on a dashed line (taken.lines, pixel ends: the pin at an exit with a line
     leading off to the right), to the left instead where that's clear.
     `taken`: the boxes drawn so far, a plain list or a _Taken (faster with many labels)."""
@@ -1343,7 +1344,7 @@ def _label(d, x, y, text, taken, size=11):
         return
     xy, anchor, box = fits[0]
     taken.append(box)
-    _outlined(d, xy, text, f, anchor, ((-1, 0), (1, 0), (0, -1), (0, 1)), GOLD)
+    _outlined(d, xy, text, f, anchor, ((-1, 0), (1, 0), (0, -1), (0, 1)), fill)
 
 
 def _outlined(d, xy, text, f, anchor, outline, fill):
@@ -1368,8 +1369,8 @@ def _outlined(d, xy, text, f, anchor, outline, fill):
 
 
 def _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels=True, hits=None):
-    """Building markers (squares, at the door), the areas' map pins (dots) and your saved places
-    (stars) of cluster `cid`.
+    """Building markers (blue squares, at the door), the areas' map pins (dots: blue where they're
+    known to lead off the world map, else gold) and your saved places (stars) of cluster `cid`.
     Labels never overlap each other or the area names; dots are always drawn. pin_labels=False
     leaves out the pins' names (building names stay)."""
     from .panel import STAR, display_pois, star
@@ -1398,8 +1399,8 @@ def _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels=True, hits
             continue
         if on_top(parent, *world.to_world(parent, x, y)):
             continue          # under an area drawn on top: its markers would bleed through
-        d.rectangle((px - 4, py - 4, px + 4, py + 4), fill=GOLD, outline=(0, 0, 0, 255))
-        _label(d, px, py, short_name(store.area_name(inner)), taken)
+        d.rectangle((px - 4, py - 4, px + 4, py + 4), fill=INDOOR, outline=(0, 0, 0, 255))
+        _label(d, px, py, short_name(store.area_name(inner)), taken, fill=INDOOR)
         if hits is not None:
             hits.append((px, py, {"kind": "area", "area": inner, "name": store.area_name(inner),
                                   "x": None, "y": None}))
@@ -1417,9 +1418,14 @@ def _markers(d, world, store, cid, P, out_w, out_h, names, pin_labels=True, hits
                 continue
             if on_top(a, wx, wy):
                 continue
-            d.ellipse((px - 4, py - 4, px + 4, py + 4), fill=GOLD, outline=(0, 0, 0, 255))
+            # a pin seen to lead somewhere that isn't on the world map (a building, cave or
+            # dungeon) is drawn like the building markers, so it doesn't pass for an outdoor area
+            # (Arelith's second Crystal Caves entrance looked like any other exit)
+            to = p.get("leads_to")
+            indoor = to is not None and to not in world.origin
+            d.ellipse((px - 4, py - 4, px + 4, py + 4), fill=INDOOR if indoor else GOLD, outline=(0, 0, 0, 255))
             if pin_labels:
-                _label(d, px, py, p["name"], taken)
+                _label(d, px, py, p["name"], taken, fill=INDOOR if indoor else GOLD)
             if hits is not None:
                 hits.append((px, py, {"kind": "pin", "area": a, "name": p["name"], "x": p["x"], "y": p["y"]}))
     for px, py, a, p in stars:  # drawn last so they sit on top of pins and building markers

@@ -311,6 +311,52 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class IndoorMarkers(unittest.TestCase):
+    """Entrances to places off the world map (buildings, caves) are blue, other pins gold."""
+
+    def setUp(self):
+        self.patch = mock.patch.object(dbmod, "DATA_DIR", Path(tempfile.mkdtemp()))
+        self.patch.start()
+        self.st = dbmod.Store("w")
+        for a in ("a", "b", "cave"):
+            self.st.upsert_area(a, a, "tcave" if a == "cave" else "t", 4, 4, visit=True, server="S")
+
+    def tearDown(self):
+        self.st.close()
+        self.patch.stop()
+
+    class Maps:
+        def is_interior(self, tileset):
+            return tileset == "tcave"
+
+    def test_pins_into_a_cave_are_blue(self):
+        # Arelith's Crystal Caves had two entrances: one drawn as a building marker, the other
+        # a gold dot like every outdoor exit, so nothing said it led underground
+        for name, x, y in (("b", 20.0, 39.0), ("Cave", 10.0, 20.0), ("Cave", 30.0, 20.0), ("Well", 5.0, 5.0)):
+            self.st.upsert_poi("a", "pin", name, None, x, y, 0)
+        self.st.add_transition("a", (20.0, 39.0, 0), "b", (20.0, 1.0, 0), "S", "S")
+        self.st.add_transition("a", (10.0, 20.0, 0), "cave", (20.0, 1.0, 0), "S", "S")
+        self.st.add_transition("a", (30.0, 20.0, 0), "cave", (30.0, 1.0, 0), "S", "S")
+        w = worldmap.build(self.st, self.Maps())
+        self.assertNotIn("cave", w.origin)
+        img, P = worldmap.render(w, self.st, None, w.cluster["a"], ppm=4)
+
+        def color(x, y):
+            px, py = P(*w.to_world("a", x, y))
+            return img.getpixel((round(px), round(py)))
+        self.assertEqual(color(10, 20), worldmap.INDOOR)     # the building marker
+        self.assertEqual(color(30, 20), worldmap.INDOOR)     # the other way in: a pin
+        self.assertEqual(color(20, 39), worldmap.GOLD)       # out to land on the map
+        self.assertEqual(color(5, 5), worldmap.GOLD)         # never walked through
+
+    def test_pins_record_where_they_lead(self):
+        self.st.upsert_poi("a", "pin", "Cave", None, 10.0, 20.0, 0)
+        self.st.upsert_poi("a", "pin", "Well", None, 5.0, 5.0, 0)
+        self.st.add_transition("a", (10.0, 20.0, 0), "cave", (20.0, 1.0, 0), "S", "S")
+        leads = {p["name"]: p["leads_to"] for p in self.st.area_pois("a")}
+        self.assertEqual(leads, {"Cave": "cave", "Well": None})
+
+
 class PinLabels(unittest.TestCase):
     def test_overlapping_labels_are_skipped(self):
         from PIL import Image, ImageDraw

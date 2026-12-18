@@ -865,17 +865,17 @@ class Store:
         the GPS's own pins on exits the server left unmarked (see exit_pins)."""
         rows = [dict(r) for r in self.db.execute("SELECT id,kind,name,x,y FROM pois WHERE area=? AND retired IS NULL",
                                                  (area,))]
+        # where each pin or door has been seen to lead (leads_to; None if never walked through)
+        leads = {r[0]: r[1] for r in self.db.execute(
+            "SELECT via_poi, to_area FROM transitions WHERE from_area=? AND via_poi IS NOT NULL AND stale IS NULL "
+            "AND to_area != from_area AND COALESCE(kind, 'walk') IN ('walk', 'portal') ORDER BY count", (area,))}
         same = self.same_names()
-        if same:
+        for r in rows:
+            to = r["leads_to"] = leads.get(r["id"])
             # a server pin named after where it leads, when that's one of several places with the
             # same name: which one ("Forest of Despair" -> "Forest of Despair #3")
-            leads = {r[0]: r[1] for r in self.db.execute(
-                "SELECT via_poi, to_area FROM transitions WHERE from_area=? AND via_poi IS NOT NULL AND stale IS NULL "
-                "AND COALESCE(kind, 'walk') IN ('walk', 'portal') ORDER BY count", (area,))}
-            for r in rows:
-                to = leads.get(r["id"])
-                if to in same and r["name"] and same[to].startswith(r["name"] + " #"):
-                    r["name"] = same[to]
+            if same and to in same and r["name"] and same[to].startswith(r["name"] + " #"):
+                r["name"] = same[to]
         for r in rows:
             del r["id"]
         return rows + self.exit_pins(area)
@@ -908,7 +908,7 @@ class Store:
                 to_name = self.same_names().get(t["to_area"]) or t["to_name"] or t["to_area"]
                 pins.append({"kind": "pin", "name": "To " + exit_name(t["from_name"], to_name),
                              "x": x, "y": y,
-                             "area": a, "to_area": t["to_area"], "gps": True})
+                             "area": a, "to_area": t["to_area"], "leads_to": t["to_area"], "gps": True})
             out += pins
         return out
 
