@@ -181,7 +181,8 @@ its X turns it off again.
   or door.
 - Outdoor areas are joined into a world map automatically. Buildings, caves and other places that
   aren't part of the world map appear as **blue squares** at their doors, and a map pin you've gone
-  through into one of them is **blue** too. Other map pins are gold dots.
+  through into one of them is **blue** too, on the full-screen map and the small map in the panel.
+  Other map pins are gold dots.
   Game worlds don't always fit on flat paper, so when two areas would land on top of each other,
   one of them (with everything beyond it) is moved aside and a **dashed white line** joins the exit
   to where it comes out. The map then pulls the pieces back together as close as they'll fit, so
