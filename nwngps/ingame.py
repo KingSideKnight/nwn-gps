@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import maps, panel, walkmesh
+from . import maps, panel, walkmesh, worldmap
 from .resources import Resources
 from .db import DATA_DIR, Store
 from .hud import read_target, resolve_target, set_target
@@ -368,6 +368,15 @@ class InGame:
         if version != getattr(self, "pois_version", None):
             self.pois = self.store.area_pois(area)
             self.pois_version = version
+            # pins into buildings, caves and dungeons are blue, as on the full map; its world map
+            # says exactly which those are when it's built and current, else the tilesets do
+            fm = getattr(self, "fullmap_r", None)
+            world = fm.world if fm and fm.world is not None and fm.built_version == fm.version() else None
+            try:
+                worldmap.mark_indoor(self.pois, worldmap.off_map(
+                    self.store, getattr(self, "maps", None), {p.get("leads_to") for p in self.pois}, world))
+            except Exception as e:       # colours only: never stop the panel over them
+                log(f"indoor pins: {e!r}")
 
     def heartbeat(self):
         """Re-send the last frame while the main loop is busy. The DLL hides the panel after 3 s
@@ -561,6 +570,7 @@ class InGame:
                     self.fullmap_r.pin_labels = self.pin_labels
                     self.fullmap_r.reset_view()          # opens on you; scroll / zoom from there
                     self.fullmap_r.rebuild()
+                    self.pois_version = None             # re-colour the mini map's pins from it
                     self.map_input = self.shm.map_input()
                 self.apply_flags()
                 log(f"hotkey: full map {'open' if self.fullmap else 'closed'}")
@@ -709,9 +719,9 @@ class InGame:
         self.handle_events()
         self.update_target()
         if snap.state == IN_GAME and snap.area != self.pois_area:
+            self.map_img = self.area_map(snap)   # first: it loads the tilesets load_pois reads
             self.load_pois(snap.area)
             self.pois_area = snap.area
-            self.map_img = self.area_map(snap)
         elif snap.state == IN_GAME and time.time() - self.pois_checked > POIS_CHECK_EVERY:
             self.load_pois(snap.area)         # the recorder saves an area's pins / doors after we arrive
         g = self.nav.update(snap) if self.nav else None

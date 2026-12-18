@@ -340,14 +340,17 @@ class FullMap:
         to_px = self._fit(img, src, box)
         d = ImageDraw.Draw(img)
         pois = self.store.area_pois(snap.area)
+        worldmap.mark_indoor(pois, worldmap.off_map(self.store, self.maps, {p.get("leads_to") for p in pois},
+                                                    self.world))
         hits = []
         for p in display_pois(pois):
             if p["kind"] != "pin":
                 continue
             x, y = to_px(p["x"] * ppx, (h_m - p["y"]) * ppx)
-            d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=GOLD, outline=(0, 0, 0, 255))
+            color = worldmap.INDOOR if p.get("indoor") else GOLD
+            d.ellipse((x - 5, y - 5, x + 5, y + 5), fill=color, outline=(0, 0, 0, 255))
             if self.pin_labels:
-                _text(d, (x + 8, y), (p["name"] or "")[:30], 8, GOLD, anchor="lm")
+                _text(d, (x + 8, y), (p["name"] or "")[:30], 8, color, anchor="lm")
             if p["name"]:
                 hits.append((x, y, {"kind": "pin", "area": snap.area, "name": p["name"], "x": p["x"], "y": p["y"]}))
         area = snap.area

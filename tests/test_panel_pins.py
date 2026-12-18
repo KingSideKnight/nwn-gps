@@ -43,5 +43,62 @@ class FollowWindowPins(unittest.TestCase):
         changed = sum(pa[x, y] != pb[x, y] for x in range(a.width) for y in range(a.height))
         self.assertGreater(changed, 50)                    # the label is drawn there, not off the edge
 
+
+def blue_pixels(img, box):
+    crop = img.crop(box)
+    px = crop.load()
+    return sum(1 for x in range(crop.width) for y in range(crop.height)
+               if (lambda r, g, b, a: b > 200 and r < 120 and 140 < g < 200 and a > 200)(*px[x, y]))
+
+
+class IndoorPins(unittest.TestCase):
+    """A pin into a building or cave is blue on the mini map, as on the full map."""
+    MAP = FollowWindowPins.MAP
+
+    def render(self, indoor, x=60.0):
+        pin = {"kind": "pin", "name": "Crystal Caves", "x": x, "y": 89.0}
+        if indoor:
+            pin["indoor"] = True
+        return panel.render(snap((80, 89, 0)), None, [pin], (18, 17))
+
+    def test_indoor_pin_is_blue(self):
+        x0, y0, x1, y1 = self.MAP
+        box = (x0, y0, x0 + (x1 - x0) * 0.45, y1)        # the pin and its label, not you (mid-map)
+        img = self.render(True)
+        self.assertGreater(blue_pixels(img, box), 20)
+        self.assertEqual(gold_pixels(img, box), 0)
+        img = self.render(False)
+        self.assertEqual(blue_pixels(img, box), 0)
+        self.assertGreater(gold_pixels(img, box), 20)
+
+    def test_its_border_pointer_is_blue_too(self):
+        x0, y0, x1, y1 = self.MAP
+        img = self.render(True, x=1.0)                     # 79 m west: outside the window
+        self.assertGreater(blue_pixels(img, (x0, y0, x0 + 14, y1)), 5)
+
+
+class OffMap(unittest.TestCase):
+    def test_tilesets_without_a_world_and_the_world_when_built(self):
+        import tempfile
+        from unittest import mock
+        from nwngps import db as dbmod, worldmap
+        with mock.patch.object(dbmod, "DATA_DIR", Path(tempfile.mkdtemp())):
+            st = dbmod.Store("w")
+            st.upsert_area("cave", "Cave", "tcave", 4, 4, visit=True, server="S")
+            st.upsert_area("field", "Field", "t", 4, 4, visit=True, server="S")
+
+            class Maps:
+                def is_interior(self, tileset):
+                    return tileset == "tcave"
+            self.assertEqual(worldmap.off_map(st, Maps(), {"cave", "field", None}), {"cave"})
+            self.assertEqual(worldmap.off_map(st, None, {"cave", "field"}), set())
+
+            class World:
+                origin = {"cave": (0, 0)}
+            self.assertEqual(worldmap.off_map(st, Maps(), {"cave", "field"}, World()), {"field"})
+            pois = worldmap.mark_indoor([{"leads_to": "cave"}, {"leads_to": None}], {"cave"})
+            self.assertEqual([p.get("indoor") for p in pois], [True, None])
+            st.close()
+
 if __name__ == "__main__":
     unittest.main()

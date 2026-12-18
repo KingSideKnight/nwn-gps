@@ -22,6 +22,7 @@ MAP_RECT = (10, MAP_Y + 10, MAP_SIZE - 20, MAP_SIZE - 20)   # the mini map insid
 BG = (16, 20, 24, 215)
 FG, DIM = (232, 238, 242, 255), (125, 138, 148, 255)
 PIN, DOOR, ME, ROUTE = (242, 201, 76, 255), (176, 122, 74, 255), (63, 193, 255, 255), (76, 217, 100, 255)
+INDOOR = (80, 170, 255, 255)   # pins into places off the world map (buildings, caves, dungeons)
 MAP_BG, MAP_EDGE, GRID = (24, 32, 39, 230), (42, 54, 64, 255), (30, 40, 48, 255)
 ACCENT_RGBA = (63, 193, 255, 255)
 _scaled = {}     # last scaled tile map (scaling every frame is wasted work)
@@ -474,12 +475,13 @@ def _map(img, d, s, g, pois, area_size, map_img=None, pan=(0, 0)):
                 star(ld, px, py, 8, STAR)
                 _map_label(ld, px, py, p["name"], side, STAR, gap=10)
             continue
+        color = INDOOR if p.get("indoor") else PIN   # blue: leads off the world map, as on the full map
         if p["kind"] == "pin" and not (0 <= px <= side and 0 <= py <= side):
-            _edge_pointer(ld, px, py, side)     # outside the follow window: point to it from the border
+            _edge_pointer(ld, px, py, side, color)   # outside the follow window: point to it from the border
         elif p["kind"] == "pin":
-            ld.ellipse(((px - 4) * SS, (py - 4) * SS, (px + 4) * SS, (py + 4) * SS), fill=PIN,
+            ld.ellipse(((px - 4) * SS, (py - 4) * SS, (px + 4) * SS, (py + 4) * SS), fill=color,
                        outline=(0, 0, 0, 200), width=SS)
-            _map_label(ld, px, py, p["name"], side, PIN)
+            _map_label(ld, px, py, p["name"], side, color)
         else:
             ld.rectangle(((px - 2) * SS, (py - 2) * SS, (px + 2) * SS, (py + 2) * SS), fill=DOOR)
     route_c, me_c = map_colors(map_img if has_art else None)

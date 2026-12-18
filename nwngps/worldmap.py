@@ -1289,6 +1289,31 @@ def render_view(world, store, maps, cid, view, out_w, out_h, pin_labels=True, hi
 
 GOLD = (242, 201, 76, 255)
 INDOOR = (80, 170, 255, 255)   # markers for places off the world map (buildings, caves, dungeons)
+
+
+def off_map(store, maps, areas, world=None):
+    """Which of `areas` aren't part of the world map (buildings, caves, dungeons): the ones its
+    pins lead into are drawn blue. Exact with a built `world`; without one (the in-game panel
+    doesn't build it) the ones whose tileset is an interior one."""
+    areas = {a for a in areas if a}
+    if world is not None:
+        return {a for a in areas if a not in world.origin}
+    if maps is None:
+        return set()
+    out = set()
+    for a in areas:
+        row = store.db.execute("SELECT tileset FROM areas WHERE resref=?", (a,)).fetchone()
+        if row and row[0] and maps.is_interior(row[0]):
+            out.add(a)
+    return out
+
+
+def mark_indoor(pois, off):
+    """Set p["indoor"] on the pins that lead into one of the areas in `off` (see off_map)."""
+    for p in pois:
+        if p.get("leads_to") in off:
+            p["indoor"] = True
+    return pois
 PIN_NEAR_DOOR = 8.0      # metres: a pin this close to a building marker is that marker's label
 
 
