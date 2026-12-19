@@ -10,6 +10,7 @@ States:
 `Session.poll()` returns a Snapshot; call it a few times a second.
 """
 import ipaddress
+import math
 import struct
 import threading
 import time
@@ -268,17 +269,26 @@ class Session:
         if self.read_party and getattr(self, "party_ok", False):
             s.party = self._party(area, cre)
         if gathering.enabled({"arelith_gathering": self.read_nodes}, s.world):
-            s.nodes = self._nodes(area)
+            s.nodes = self._nodes(area, s.area, s.pos)
         return s
 
-    def _nodes(self, area):
-        """Gathering nodes the game has loaded in this area (see gathering.py). Placeables out of
-        range aren't in the object table: skipped. Re-read every READ_EVERY seconds."""
-        was_area, when, nodes = getattr(self, "nodes_read", (None, 0.0, ()))
+    def _nodes(self, area, resref=None, here=None):
+        """Gathering nodes in this area (see gathering.py): the ones the game has loaded, plus the
+        ones it has loaded earlier this visit and dropped since. The game loads a node when you
+        come within LOAD_RANGE but drops it any time later, 50-130 m away (measured), so without
+        this they'd come and go at random. A remembered node that's missing when you're well
+        inside LOAD_RANGE on two reads running was picked or despawned: forgotten. All of it is
+        forgotten when you leave the area; nothing is saved. Re-read every READ_EVERY seconds.
+        `area` is the area object (the client reuses one for every area: `resref` tells them apart)."""
+        key = resref or area
+        was, when, nodes = getattr(self, "nodes_read", (None, 0.0, ()))
         now = time.time()
-        if was_area == area and now - when < gathering.READ_EVERY:
+        if was == key and now - when < gathering.READ_EVERY:
             return nodes
-        m, vt, out = self.mem, self.vt["CNWCPlaceable"], []
+        if getattr(self, "nodes_area", None) != key:
+            self.nodes_area, self.nodes_seen, self.nodes_missing = key, {}, {}
+        seen, missing = self.nodes_seen, self.nodes_missing
+        m, vt, loaded = self.mem, self.vt["CNWCPlaceable"], set()
         for oid in objects.area_ids(m, area):
             o = self.table.lookup(oid) if self.table else None
             if not o or m.u64(o) != vt or m.u64(o + L.OBJ_AREA) != area:
@@ -286,10 +296,22 @@ class Session:
             hit = gathering.classify(m.exostring(o + L.PLC_NAME), m.exostring(o + L.PLC_MODEL))
             if hit:
                 x, y, _z = objects.vec3(m, o + L.OBJ_POS)
-                out.append((hit[0], hit[1], round(x, 2), round(y, 2)))
-                if len(out) >= gathering.MAX_NODES:
+                node = (hit[0], hit[1], round(x, 2), round(y, 2))
+                k = (node[0], node[1], round(x), round(y))
+                seen[k] = node
+                loaded.add(k)
+                missing.pop(k, None)
+                if len(seen) >= gathering.MAX_NODES:
                     break
-        self.nodes_read = (area, now, tuple(out))
+        if here is not None:
+            for k in [k for k in seen if k not in loaded]:
+                if math.dist(here[:2], seen[k][2:]) <= gathering.GONE_RANGE:
+                    missing[k] = missing.get(k, 0) + 1
+                    if missing[k] >= 2:
+                        del seen[k], missing[k]
+                else:
+                    missing.pop(k, None)
+        self.nodes_read = (key, now, tuple(seen.values()))
         return self.nodes_read[2]
 
     def _party(self, area, us):

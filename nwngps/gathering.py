@@ -2,8 +2,9 @@
 
 Off unless the "arelith_gathering" setting is on, and only ever on Arelith: other servers'
 placeables are never matched. Nothing is saved: what's shown is what the game has loaded around
-you right now (about 50-90 m; it loads objects as you get near). Players keep the nodes they want
-as saved places.
+you this visit to the area (it loads a placeable as you come within 45 m, measured 2026-12-19,
+and drops it at no fixed distance later; see Session._nodes). Players keep the nodes they want as
+saved places.
 
 Arelith's nodes, from placeable scans (recon/placeables.py, 2026-12-19):
   herbs  "Herb (Harnak)", "Bush (Cotton)", or a bare name like "Moonflower" on the herb model K10
@@ -15,6 +16,8 @@ import re
 ARELITH_WORLDS = {"nwnarelith.com"}     # session.world_from() of every Arelith server
 KINDS = ("herb", "ore", "gem")
 READ_EVERY = 1.0                        # seconds between reads of the area's nodes
+LOAD_RANGE = 45.0                       # metres: the game loads a placeable as you come this close
+GONE_RANGE = 38.0                       # metres: a remembered node missing this close was picked
 MAX_NODES = 200                         # never draw more than this many
 
 _PREFIXES = (("Mineral Deposit (", "gem"), ("Resource (", "ore"), ("Herb (", "herb"), ("Bush (", "herb"))

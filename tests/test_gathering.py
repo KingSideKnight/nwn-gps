@@ -130,11 +130,33 @@ class ReadNodes(unittest.TestCase):
 
     def test_read_at_most_every_second(self):
         s = session_with(self.PLACES)
-        first = s._nodes(AREA)
+        first = s._nodes(AREA, "mine", (80, 80))
+        s.table.objs[0x102] = s.table.objs[0x101]           # would read differently now
+        self.assertIs(s._nodes(AREA, "mine", (80, 80)), first)   # cached
+
+    def again(self, s, resref, here):
+        s.nodes_read = (None, 0.0, ())                       # skip the once-a-second wait
+        return s._nodes(AREA, resref, here)
+
+    def test_dropped_far_away_stays_for_the_visit(self):
+        # the game drops a node 50-130 m away whenever it likes: keep showing it
+        s = session_with(self.PLACES)
+        both = self.again(s, "mine", (90, 85))
+        s.table.objs.pop(0x100)                              # the coal, 28 m away... dropped
+        self.assertEqual(self.again(s, "mine", (60, 85)), both)   # now 58 m away: still shown
+
+    def test_missing_up_close_was_picked(self):
+        s = session_with(self.PLACES)
+        self.again(s, "mine", (90, 85))
+        s.table.objs.pop(0x101)                              # the garnet, ~9 m away, is gone
+        self.assertIn("Garnet", [n[1] for n in self.again(s, "mine", (85, 85))])   # one read: maybe a hiccup
+        self.assertEqual([n[1] for n in self.again(s, "mine", (85, 85))], ["Coal"])
+
+    def test_forgotten_on_leaving_the_area(self):
+        s = session_with(self.PLACES)
+        self.again(s, "mine", (90, 85))
         s.table.objs.clear()
-        self.assertEqual(s._nodes(AREA), first)             # cached
-        s.nodes_read = (AREA, 0.0, first)
-        self.assertEqual(s._nodes(AREA), ())                # stale: read again
+        self.assertEqual(self.again(s, "mine2", (90, 85)), ())     # same area object, another area
 
 
 class Draw(unittest.TestCase):

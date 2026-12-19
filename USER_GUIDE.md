@@ -338,9 +338,11 @@ NWN GPS first):
   On by default.
 - `"arelith_gathering"`: `true` turns on the **Arelith Resource Gathering Helper**: the herb, ore
   and gem nodes around you show on the maps while you play on Arelith, as small diamonds (green
-  herbs, grey ore, purple gems) labelled with what they give. The game only loads things near you,
-  so nodes appear as you get within roughly 50-90 m. Nothing is saved; mark the ones you want to
-  keep with [saved places](#saved-places). It does nothing on other servers. Off by default.
+  herbs, grey ore, purple gems) labelled with what they give. The game only tells you about things
+  within 45 m of you, so nodes appear as you come within 45 m, then stay on the map until you leave
+  the area. One that's gone when you pass close by again (someone picked it) comes off. Nothing is
+  saved; mark the ones you want to keep with [saved places](#saved-places). It does nothing on
+  other servers. Off by default.
 
 ## Updates
 Once a day, when it starts, NWN GPS asks GitHub (where it's published) whether a newer version is
