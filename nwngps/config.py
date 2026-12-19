@@ -76,6 +76,9 @@ DEFAULTS = {
     "show_party": True,
     # Walking lines keep to roads where an area has them, unless that's a long way round.
     "prefer_roads": True,
+    # Arelith Resource Gathering Helper: herb, ore and gem nodes around you on the maps, live and
+    # unsaved. Arelith only (see gathering.py); does nothing on other servers.
+    "arelith_gathering": False,
 }
 
 

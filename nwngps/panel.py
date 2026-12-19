@@ -124,6 +124,39 @@ def party_dots(d, party, P, color, side=None):
                   outline=CASING, width=SS)
 
 
+# Arelith Resource Gathering Helper: nodes around you (snap.nodes), a diamond per node
+NODE_COLORS = {"herb": (110, 220, 90, 255), "ore": (200, 200, 210, 255), "gem": (205, 125, 255, 255)}
+NODE_R = 4
+
+
+def node_marks(d, nodes, P, side=None, labels=True):
+    """Gathering nodes as small diamonds in their kind's colour, with what they give ("Garnet")
+    where the label doesn't overlap another. P maps world metres to half-size units like
+    party_dots; with `side`, nodes outside the 0..side square are skipped."""
+    taken = []
+    f = font(7)
+    for kind, label, x, y in nodes:
+        px, py = P(x, y)
+        if side is not None and not (0 <= px <= side and 0 <= py <= side):
+            continue
+        c, r = NODE_COLORS.get(kind, FG), NODE_R
+        d.polygon([((px) * SS, (py - r) * SS), ((px + r) * SS, py * SS), (px * SS, (py + r) * SS),
+                   ((px - r) * SS, py * SS)], fill=c, outline=CASING)
+        if not labels or not label:
+            continue
+        text = label[:18]
+        w = d.textlength(text, font=f) / SS
+        right = side is None or px + 6 + w <= side - 2
+        lx = px + 6 if right else px - 6 - w
+        box = (lx - 1, py - 5, lx + w + 1, py + 5)
+        if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken):
+            continue
+        taken.append(box)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            _text(d, lx + dx * 0.6, py + dy * 0.6, text, 7, (0, 0, 0, 220), anchor="lm")
+        _text(d, lx, py, text, 7, c, anchor="lm")
+
+
 KEY_BG, KEY_EDGE = (34, 44, 54, 255), (70, 86, 100, 255)
 
 
@@ -485,6 +518,7 @@ def _map(img, d, s, g, pois, area_size, map_img=None, pan=(0, 0)):
         else:
             ld.rectangle(((px - 2) * SS, (py - 2) * SS, (px + 2) * SS, (py + 2) * SS), fill=DOOR)
     route_c, me_c = map_colors(map_img if has_art else None)
+    node_marks(ld, getattr(s, "nodes", None) or (), P, side)
     party_dots(ld, getattr(s, "party", None) or (), P, me_c, side)
     _route_and_player(ld, s, g, pois, P, route_c, me_c)
     mx, my = P(*s.pos[:2])

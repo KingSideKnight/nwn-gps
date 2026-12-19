@@ -63,7 +63,8 @@ def validate(values, base):
                map_window=bool(values.get("map_window", base.get("map_window"))),
                share_places=bool(values.get("share_places", base.get("share_places"))),
                show_party=bool(values.get("show_party", base.get("show_party", True))),
-               prefer_roads=bool(values.get("prefer_roads", base.get("prefer_roads", True))))
+               prefer_roads=bool(values.get("prefer_roads", base.get("prefer_roads", True))),
+               arelith_gathering=bool(values.get("arelith_gathering", base.get("arelith_gathering"))))
     return out, problems
 
 
@@ -248,6 +249,17 @@ def main():
                     variable=roads).grid(row=row, column=0, columnspan=3, sticky="w", pady=(4, 0))
     row += 1
 
+    heading("Arelith")
+    gather = tk.BooleanVar(value=bool(s.get("arelith_gathering")))
+    ttk.Checkbutton(frm, text="Arelith Resource Gathering Helper", variable=gather).grid(
+        row=row, column=0, columnspan=3, sticky="w")
+    row += 1
+    ttk.Label(frm, text="Shows the herb, ore and gem nodes around you on the maps while you play on Arelith. "
+                        "Nothing is saved: mark the ones you want to keep with saved places. Does nothing on "
+                        "other servers.", wraplength=520, foreground="#555").grid(row=row, column=0, columnspan=3,
+                                                                              sticky="w")
+    row += 1
+
     heading("Map window (experimental)")
     mapwin = tk.BooleanVar(value=bool(s.get("map_window")))
     ttk.Checkbutton(frm, text="Show the map in its own window", variable=mapwin).grid(
@@ -318,7 +330,7 @@ def main():
         values = {"hotkeys": {a: v.get() for a, v in key_vars.items()}, "game_dir": dirs["game_dir"].get(),
                   "user_dir": dirs["user_dir"].get(), "death_areas": death.get(), "check_updates": upd.get(),
                   "dm_mode": dm.get(), "map_window": mapwin.get(), "share_places": share_pl.get(),
-                  "show_party": party.get(), "prefer_roads": roads.get()}
+                  "show_party": party.get(), "prefer_roads": roads.get(), "arelith_gathering": gather.get()}
         new, problems = validate(values, config.load_settings())
         if problems:
             status.configure(text="Not saved:\n" + "\n".join(problems), foreground="#b00")

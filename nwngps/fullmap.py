@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from . import __version__, worldmap
 from .panel import (CASING, KEYTEXT, TOAST_COLORS, _arrow, _casing, _dashed, display_pois, font, map_colors,
-                    party_dots)
+                    node_marks, party_dots)
 
 BG = (10, 13, 16, 225)
 FG, DIM, ROUTE, ME, GOLD = (232, 238, 242, 255), (125, 138, 148, 255), (76, 217, 100, 255), \
@@ -203,6 +203,11 @@ class FullMap:
                 d.ellipse((ex - 10, ey - 10, ex + 10, ey + 10), outline=CASING, width=6)
                 d.ellipse((ex - 9, ey - 9, ex + 9, ey + 9), outline=route_c, width=3)
         party = getattr(snap, "party", None) or ()
+        nodes = getattr(snap, "nodes", None) or ()
+        if party_px and nodes:              # gathering nodes around you (Arelith helper), under your group
+            at = [(k, lb, *party_px(x, y)) for k, lb, x, y in nodes]
+            node_marks(d, [(k, lb, px / 2, py / 2) for k, lb, px, py in at
+                           if box[0] <= px <= box[2] and box[1] <= py <= box[3]], lambda x, y: (x, y))
         if party_px and party:
             inside_box = lambda q: box[0] <= q[0] <= box[2] and box[1] <= q[1] <= box[3]   # noqa: E731
             shown = [(k, *party_px(x, y)) for k, x, y in party]

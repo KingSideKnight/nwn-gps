@@ -227,6 +227,7 @@ class Worker(threading.Thread):
         keys = s["hotkeys"]
         self.search_key, self.window_key = keys["search"], keys["window"]
         self.show_party = s.get("show_party", True) is not False
+        self.show_nodes = bool(s.get("arelith_gathering"))
         self.paths.set_prefer_roads(s.get("prefer_roads", True) is not False)
 
     def run(self):
@@ -280,7 +281,7 @@ class Worker(threading.Thread):
                 return busy
             busy = True
             if kind == "settings":
-                self.search_key, self.window_key, self.show_party, roads = args
+                self.search_key, self.window_key, self.show_party, roads, self.show_nodes = args
                 self.paths.set_prefer_roads(roads)
                 self.last_key = None
             elif self.fm is None:
@@ -311,6 +312,7 @@ class Worker(threading.Thread):
             log("map window on: reading the game")
             self.session = Session(log=log)
         self.session.read_party = getattr(self, "show_party", True)
+        self.session.read_nodes = getattr(self, "show_nodes", False)
         snap = self.session.poll()
         self.pid = self.session.mem.pid if self.session.mem else None
         w, h, scale = self.want
@@ -348,6 +350,7 @@ class Worker(threading.Thread):
                tuple(round(v * 2) for v in snap.pos[:2]) if snap.pos else None,
                tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
                tuple((k, round(x * 2), round(y * 2)) for k, x, y in getattr(snap, "party", None) or ()),
+               getattr(snap, "nodes", None) or (),
                (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None)
 
         def draw():
@@ -516,7 +519,7 @@ class MapWindow:
             self.settings_mtime = mtime
             s = config.load_settings()
             self.send("settings", s["hotkeys"]["search"], s["hotkeys"]["window"], s.get("show_party", True) is not False,
-                      s.get("prefer_roads", True) is not False)
+                      s.get("prefer_roads", True) is not False, bool(s.get("arelith_gathering")))
             self.apply_enabled(bool(s.get("map_window")))
         self.root.after(int(SETTINGS_EVERY * 1000), self.watch_settings)
 

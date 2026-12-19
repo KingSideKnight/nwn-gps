@@ -703,6 +703,7 @@ class InGame:
 
     def frame(self):
         self.session.read_party = self.settings.get("show_party", True) is not False
+        self.session.read_nodes = bool(self.settings.get("arelith_gathering"))   # Arelith only (session checks)
         self.paths.set_prefer_roads(self.settings.get("prefer_roads", True) is not False)
         snap = self.session.poll()
         if snap.state == UNSUPPORTED:
@@ -746,6 +747,7 @@ class InGame:
                    tuple(round(v * 2) for v in snap.pos[:2]) if snap.pos else None,
                    tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
                    tuple((k, round(x * 2), round(y * 2)) for k, x, y in getattr(snap, "party", None) or ()),
+                   getattr(snap, "nodes", None) or (),
                    (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None,
                    pan)
         if key != self.last_key:

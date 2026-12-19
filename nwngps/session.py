@@ -16,8 +16,8 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from . import gathering, objects
 from . import layout as L
-from . import objects
 from .memory import GameMemory
 
 NO_GAME, MENU, LOADING, IN_GAME = "NO_GAME", "MENU", "LOADING", "IN_GAME"
@@ -42,6 +42,7 @@ class Snapshot:
     nwsync: str = None       # the server's NWSync URL (where its custom content comes from)
     note: str = None         # while LOADING: what we're waiting for, if it's us (see nav.state_text)
     party: tuple = ()        # your group in this area, not you: ((kind, x, y), ...), kind "player" / "associate"
+    nodes: tuple = ()        # gathering nodes around you (Arelith helper): ((kind, label, x, y), ...)
 
 
 def find_export(mem, name):
@@ -115,6 +116,8 @@ class Session:
         self.lock = threading.Lock()
         self.search = None           # the background search for the object table (a _Search)
         self.read_party = True       # read your group's positions (the "show_party" setting)
+        self.read_nodes = False      # read gathering nodes (the "arelith_gathering" setting; Arelith only)
+        self.nodes_read = (None, 0.0, ())   # (area, when, nodes): read at most every READ_EVERY s
 
     # --- attach / detach --------------------------------------------------
     def _attach(self):
@@ -264,7 +267,30 @@ class Session:
         s.state = IN_GAME
         if self.read_party and getattr(self, "party_ok", False):
             s.party = self._party(area, cre)
+        if gathering.enabled({"arelith_gathering": self.read_nodes}, s.world):
+            s.nodes = self._nodes(area)
         return s
+
+    def _nodes(self, area):
+        """Gathering nodes the game has loaded in this area (see gathering.py). Placeables out of
+        range aren't in the object table: skipped. Re-read every READ_EVERY seconds."""
+        was_area, when, nodes = getattr(self, "nodes_read", (None, 0.0, ()))
+        now = time.time()
+        if was_area == area and now - when < gathering.READ_EVERY:
+            return nodes
+        m, vt, out = self.mem, self.vt["CNWCPlaceable"], []
+        for oid in objects.area_ids(m, area):
+            o = self.table.lookup(oid) if self.table else None
+            if not o or m.u64(o) != vt or m.u64(o + L.OBJ_AREA) != area:
+                continue
+            hit = gathering.classify(m.exostring(o + L.PLC_NAME), m.exostring(o + L.PLC_MODEL))
+            if hit:
+                x, y, _z = objects.vec3(m, o + L.OBJ_POS)
+                out.append((hit[0], hit[1], round(x, 2), round(y, 2)))
+                if len(out) >= gathering.MAX_NODES:
+                    break
+        self.nodes_read = (area, now, tuple(out))
+        return self.nodes_read[2]
 
     def _party(self, area, us):
         """Your group members (and their summons, companions...) standing in this area, from the

@@ -54,6 +54,10 @@ PIN_TEXT = 0x178       # char* (CExoString)
 DOOR_NAME = 0x170      # char*
 DOOR_TAG = 0x1C8       # char*
 
+# CNWCPlaceable (recon/placeables.py; objects are 0x210 apart; no tag on the client)
+PLC_NAME = 0x170       # char*: "Resource (Coal)", "Torch Bracket"; empty for props you can't use
+PLC_MODEL = 0x1E0      # char*: appearance model, e.g. "K10", "crys_grnt"
+
 # CNWCModule
 MODULE_NAME = 0x18     # char*
 MODULE_NWSYNC_URL = 0xB0   # shared by all servers of one world (e.g. all Arelith servers)
