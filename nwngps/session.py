@@ -286,19 +286,28 @@ class Session:
         if was == key and now - when < gathering.READ_EVERY:
             return nodes
         if getattr(self, "nodes_area", None) != key:
+            self._log_nodes()
             self.nodes_area, self.nodes_seen, self.nodes_missing = key, {}, {}
-        seen, missing = self.nodes_seen, self.nodes_missing
+            self.nodes_log = {"found": {}, "picked": 0, "other": {}}
+        seen, missing, stats = self.nodes_seen, self.nodes_missing, self.nodes_log
         m, vt, loaded = self.mem, self.vt["CNWCPlaceable"], set()
         for oid in objects.area_ids(m, area):
             o = self.table.lookup(oid) if self.table else None
             if not o or m.u64(o) != vt or m.u64(o + L.OBJ_AREA) != area:
                 continue
-            hit = gathering.classify(m.exostring(o + L.PLC_NAME), m.exostring(o + L.PLC_MODEL))
+            name, model = m.exostring(o + L.PLC_NAME), m.exostring(o + L.PLC_MODEL)
+            hit = gathering.classify(name, model)
+            if not hit:
+                if name and len(stats["other"]) < 300:     # debug: spot node names we don't know
+                    other = stats["other"].setdefault(f"{name} [{model}]", set())
+                    other.add(oid)
+                continue
             if hit:
                 x, y, _z = objects.vec3(m, o + L.OBJ_POS)
                 node = (hit[0], hit[1], round(x, 2), round(y, 2))
                 k = (node[0], node[1], round(x), round(y))
                 seen[k] = node
+                stats["found"][k] = node
                 loaded.add(k)
                 missing.pop(k, None)
                 if len(seen) >= gathering.MAX_NODES:
@@ -309,10 +318,34 @@ class Session:
                     missing[k] = missing.get(k, 0) + 1
                     if missing[k] >= 2:
                         del seen[k], missing[k]
+                        stats["picked"] += 1
                 else:
                     missing.pop(k, None)
         self.nodes_read = (key, now, tuple(seen.values()))
         return self.nodes_read[2]
+
+    def _log_nodes(self):
+        """Debug: one log line per area visit with the gathering helper on: the nodes found
+        (by kind and name), how many went missing up close (picked), and the other placeable
+        names the game loaded, to spot node names classify() doesn't know. Log only."""
+        stats, area = getattr(self, "nodes_log", None), getattr(self, "nodes_area", None)
+        self.nodes_log = None
+        if not stats or area is None or not hasattr(self, "log"):
+            return
+        found = list(stats["found"].values())
+        kinds = {}
+        for kind, label, _x, _y in found:
+            kinds.setdefault(kind, {}).setdefault(label, 0)
+            kinds[kind][label] += 1
+        parts = [f"{kind} {sum(n.values())} (" + ", ".join(f"{lb} x{c}" for lb, c in sorted(n.items())) + ")"
+                 for kind, n in sorted(kinds.items())]
+        self.log(f"nodes: {area}: {len(found)} found" + (": " + "; ".join(parts) if parts else "")
+                 + f"; {stats['picked']} picked")
+        other = sorted(stats["other"].items(), key=lambda kv: (-len(kv[1]), kv[0]))
+        if other:
+            self.log(f"nodes: {area}: other placeables: "
+                     + ", ".join(f"{n} x{len(ids)}" for n, ids in other[:40])
+                     + (f" (+{len(other) - 40} more)" if len(other) > 40 else ""))
 
     def _party(self, area, us):
         """Your group members (and their summons, companions...) standing in this area, from the
@@ -349,6 +382,7 @@ class Session:
         if not self.mem and not self._attach():
             snap = Snapshot(NO_GAME)
         elif not self._alive():
+            self._log_nodes()
             self.log("game exited")
             self._detach()
             snap = Snapshot(NO_GAME)

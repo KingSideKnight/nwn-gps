@@ -158,6 +158,22 @@ class ReadNodes(unittest.TestCase):
         s.table.objs.clear()
         self.assertEqual(self.again(s, "mine2", (90, 85)), ())     # same area object, another area
 
+    def test_visit_summary_logged_on_leaving(self):
+        s = session_with(self.PLACES)
+        lines = []
+        s.log = lines.append
+        self.again(s, "mine", (90, 85))
+        self.assertEqual(lines, [])                          # nothing until you leave
+        del s.table.objs[0x101]                              # garnet mined, standing next to it
+        self.again(s, "mine", (81, 87))
+        self.again(s, "mine", (81, 87))
+        s.table.objs.clear()                                 # another area: nothing here
+        self.again(s, "mine2", (0, 0))
+        self.assertEqual(lines[0], "nodes: mine: 2 found: gem 1 (Garnet x1); ore 1 (Coal x1); 1 picked")
+        self.assertEqual(lines[1], "nodes: mine: other placeables: Brazier [I05] x1")
+        self.again(s, "mine3", (0, 0))
+        self.assertEqual(lines[2], "nodes: mine2: 0 found; 0 picked")
+
 
 class Draw(unittest.TestCase):
     def test_nodes_on_the_mini_map_in_their_colours(self):
