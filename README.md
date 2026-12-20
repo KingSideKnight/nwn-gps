@@ -96,6 +96,9 @@ Found a bug, or a route that goes somewhere strange? Please
 [open an issue](https://github.com/KingSideKnight/nwn-gps/issues) with what happened and the log
 files from `Documents\NWN GPS\logs`.
 
+NWN GPS is free and always will be. If it saved you a few wrong turns, you can
+[buy me a coffee](https://buymeacoffee.com/scimiter).
+
 Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or any server.
 
 ## For developers
