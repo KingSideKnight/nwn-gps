@@ -73,9 +73,10 @@ Smart App Control.
 The panel shows its keys at the bottom, and you can change them in Settings.
 
 ## Safety and privacy
-- **It only reads and draws.** It reads the game's memory to see where you and your group are (only
-  what the game's own map shows you) and draws its panel over the game. It doesn't move your
-  character or play for you, and never changes game files.
+- **It only reads and draws.** It reads the game's memory to see where you and your group are and,
+  with the optional gathering helper on, which resource nodes the game has loaded near you, and
+  draws its panel over the game. It doesn't move your character or play for you, and never
+  changes game files.
 - **Nothing leaves your PC** except a once-a-day check for a new version (one request to GitHub,
   which you can turn off). Your maps stay in `Documents\NWN GPS`. Your CD key and account name are
   never stored or logged.

@@ -37,13 +37,21 @@ about every way outside data can reach it. This file lists those ways and what p
   positions aren't read. The list is read again every poll, so nothing about your group
   builds up over time. Untick the setting (or set `"show_party": false`) and the party bar isn't
   read at all.
+- **Gathering helper.** With the Arelith Resource Gathering Helper on (off by default, and only on
+  that server), NWN GPS reads the objects the game has loaded around you (within about 45 m): for
+  each one its name, model name and position, to find herb, ore and gem nodes. The nodes are kept
+  in memory for drawing until you leave the area, never saved to your maps, exported or sent
+  anywhere. When you leave an area the logs get a summary: the nodes found (kind and name, no
+  positions), how many were picked, and the names of other objects seen. Turn the setting off
+  (or set `"arelith_gathering": false`) and none of this is read.
 - Sharing maps only happens when you send a file yourself.
 - Exported maps (`Ctrl+Shift+E`, `cli export`) have play times and visit counts removed, and the
   list of maps you imported. They carry a random 16-hex-digit id for your map (made with
   `secrets`, nothing derived from you or your PC) so a friend's GPS counts your map once per link;
   two of your exports can be told to come from the same map, nothing more.
-- Logs contain areas, your own positions and hotkey/picker actions. They never contain your
-  group's positions, account names or CD keys.
+- Logs contain areas, your own positions and hotkey/picker actions, and, with the gathering helper
+  on, the per-area node summaries described above. They never contain your group's positions,
+  account names or CD keys.
   (Developer recon tools in `recon/` *can* print such values from memory; their output folder is
   git-ignored and they are not part of the release.)
 
