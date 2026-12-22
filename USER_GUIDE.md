@@ -336,9 +336,9 @@ NWN GPS first):
   window) and stops the GPS reading them at all. On by default.
 - `"prefer_roads"`: `false` makes walking lines go straight across instead of keeping to roads.
   On by default.
-- `"arelith_gathering"`: `true` turns on the **Arelith Resource Gathering Helper**: the herb, ore
-  and gem nodes around you show on the maps while you play on Arelith, as small diamonds (green
-  herbs, grey ore, purple gems) labelled with what they give. The game only tells you about things
+- `"arelith_gathering"`: `true` turns on the **Arelith Resource Gathering Helper**: the herb, ore,
+  gem and lumber nodes around you show on the maps while you play on Arelith, as small diamonds
+  (green herbs, grey ore, purple gems, tan lumber trees) labelled with what they give. The game only tells you about things
   within 45 m of you, so nodes appear as you come within 45 m, then stay on the map until you leave
   the area. One that's gone when you pass close by again (someone picked it) comes off. Nothing is
   saved to your maps; mark the ones you want to keep with [saved places](#saved-places). For

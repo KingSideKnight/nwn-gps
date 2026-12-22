@@ -45,11 +45,19 @@ class Classify(unittest.TestCase):
         self.assertEqual(c("Resource (Coal)", "C05"), ("ore", "Coal"))
         self.assertEqual(c("Resource (Sand)", "X0_PEB"), ("ore", "Sand"))
         self.assertEqual(c("Mineral Deposit (Garnet)", "crys_grnt"), ("gem", "Garnet"))
+        # from the node logs (2026-12-20): ore veins and lumber trees
+        self.assertEqual(c("Ore Vein (Copper)", "ore_brass"), ("ore", "Copper"))
+        self.assertEqual(c("Ore Vein (Gold)", "ore_steel"), ("ore", "Gold"))
+        self.assertEqual(c("Tree (Softwood)", "M08"), ("wood", "Softwood"))
+        self.assertEqual(c("Tree (Hardwood)", "tree_t01"), ("wood", "Hardwood"))
+        self.assertEqual(c("Strychnine Tree", "tree_o03"), ("herb", "Strychnine"))
 
     def test_everything_else_is_left_alone(self):
         for name, model in (("Juniper Berry Bush", "URN02"), ("Enchanted Peace Hybird Tea Rose", "URN02"),
                             ("Scarecrow", "F08"), ("Torch Bracket", "torch_001"), ("Xvart Shaman", "ones"),
-                            ("", "K10"), (None, None), ("Resource", "C05"), ("x" * 100, "K10")):
+                            ("", "K10"), (None, None), ("Resource", "C05"), ("x" * 100, "K10"),
+                            ("Tree, Apple, Medium", "tree_a02"), ("Fallen Timber", "X0_TIM"),
+                            ("Orc Shaman", "ones")):
             self.assertIsNone(gathering.classify(name, model), name)
 
 

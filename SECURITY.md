@@ -39,7 +39,7 @@ about every way outside data can reach it. This file lists those ways and what p
   read at all.
 - **Gathering helper.** With the Arelith Resource Gathering Helper on (off by default, and only on
   that server), NWN GPS reads the objects the game has loaded around you (within about 45 m): for
-  each one its name, model name and position, to find herb, ore and gem nodes. The nodes are kept
+  each one its name, model name and position, to find herb, ore, gem and lumber nodes. The nodes are kept
   in memory for drawing until you leave the area, never saved to your maps, exported or sent
   anywhere. When you leave an area the logs get a summary: the nodes found (kind and name, no
   positions), how many were picked, and the names of other objects seen. Turn the setting off

@@ -25,7 +25,7 @@ from .db import DATA_DIR, Store, db_name
 from .fullmap import FullMap, _text, fit_text
 from .hud import read_target, resolve_target, set_target
 from .nav import Navigator, compass, state_text
-from .panel import _arrow
+from .panel import _arrow, tick
 from .session import IN_GAME, UNSUPPORTED, Session
 
 GEOMETRY_FILE = DATA_DIR / "map_window.json"
@@ -179,7 +179,7 @@ def directions_bar(img, g, search_key):
         _text(d, (x, BAR / 2 + 20), f"{compass(g.bearing)}  ·  {turn}", 9, DIM, anchor="lm")
         x += max(150, d.textlength(dist, font=_font(16, True)) + 30)
     elif g.status == "ARRIVED":
-        _text(d, (x, BAR / 2), "✓", 18, ROUTE, bold=True, anchor="lm")
+        tick(d, x + 16, BAR / 2, 16, ROUTE, scale=1)
         x += 56
     room = W - x - 24
     _text(d, (x, BAR / 2 - (12 if g.line2 else 0)), fit(d, f"{g.dest_name}: {g.line1}", 11, room), 11,

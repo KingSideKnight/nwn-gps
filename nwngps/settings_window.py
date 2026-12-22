@@ -160,9 +160,21 @@ def main():
     s = config.load_settings()
     root = tk.Tk()
     root.title(f"NWN GPS {__version__} Settings")
-    root.resizable(False, False)
-    frm = ttk.Frame(root, padding=16)
-    frm.grid(sticky="nsew")
+    # The settings scroll (there are more than fit on a small screen); the status line and the
+    # Save / Close buttons stay in a footer below, always in reach.
+    root.resizable(False, True)
+    root.columnconfigure(0, weight=1)
+    root.rowconfigure(0, weight=1)
+    canvas = tk.Canvas(root, highlightthickness=0, borderwidth=0, yscrollincrement=20,
+                       background=ttk.Style().lookup("TFrame", "background") or None)
+    vbar = ttk.Scrollbar(root, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=vbar.set)
+    canvas.grid(row=0, column=0, sticky="nsew")
+    vbar.grid(row=0, column=1, sticky="ns")
+    frm = ttk.Frame(canvas, padding=16)
+    canvas.create_window((0, 0), window=frm, anchor="nw")
+    foot = ttk.Frame(root, padding=(16, 0, 16, 12))
+    foot.grid(row=1, column=0, columnspan=2, sticky="we")
     row = 0
 
     def heading(text):
@@ -254,7 +266,7 @@ def main():
     ttk.Checkbutton(frm, text="Arelith Resource Gathering Helper", variable=gather).grid(
         row=row, column=0, columnspan=3, sticky="w")
     row += 1
-    ttk.Label(frm, text="Shows the herb, ore and gem nodes around you on the maps while you play on Arelith. "
+    ttk.Label(frm, text="Shows the herb, ore, gem and lumber nodes around you on the maps while you play on Arelith. "
                         "Nothing is saved: mark the ones you want to keep with saved places. Does nothing on "
                         "other servers.", wraplength=520, foreground="#555").grid(row=row, column=0, columnspan=3,
                                                                               sticky="w")
@@ -319,11 +331,11 @@ def main():
     upd_status.grid(row=row, column=1, columnspan=2, sticky="w", pady=(4, 0))
     row += 1
 
-    status = ttk.Label(frm, text="", wraplength=520)
-    status.grid(row=row, column=0, columnspan=3, sticky="w", pady=(12, 0))
-    row += 1
-    bar = ttk.Frame(frm)
-    bar.grid(row=row, column=0, columnspan=3, sticky="we", pady=(8, 0))
+    status = ttk.Label(foot, text="", wraplength=520)
+    status.grid(row=0, column=0, sticky="w", pady=(8, 0))
+    bar = ttk.Frame(foot)
+    bar.grid(row=1, column=0, sticky="we", pady=(8, 0))
+    foot.columnconfigure(0, weight=1)
 
     def save():
         stop_capture()
@@ -343,6 +355,33 @@ def main():
     ttk.Button(bar, text="Imported maps...", command=lambda: imports_window(root)).pack(side="left", padx=(6, 0))
     ttk.Button(bar, text="Close", command=root.destroy).pack(side="right")
     ttk.Button(bar, text="Save", command=save).pack(side="right", padx=(0, 6))
+
+    def fit_scroll(_e=None):
+        """Scroll region = the settings; the scrollbar only shows when they don't all fit."""
+        canvas.configure(scrollregion=(0, 0, frm.winfo_reqwidth(), frm.winfo_reqheight()))
+        if frm.winfo_reqheight() > canvas.winfo_height() > 1:
+            vbar.grid()
+        else:
+            vbar.grid_remove()
+            canvas.yview_moveto(0)
+
+    def wheel(e):
+        """Mouse wheel anywhere over the settings window scrolls it (not the imported maps window)."""
+        try:
+            if e.widget.winfo_toplevel() is not root:
+                return
+        except (AttributeError, KeyError, tk.TclError):
+            return
+        if frm.winfo_reqheight() > canvas.winfo_height():
+            canvas.yview_scroll((-1 if e.delta > 0 else 1) * max(1, abs(e.delta) // 120) * 3, "units")
+
+    root.update_idletasks()
+    w, h = frm.winfo_reqwidth(), frm.winfo_reqheight()
+    room = root.winfo_screenheight() - foot.winfo_reqheight() - 140    # leave room for the taskbar and title
+    canvas.configure(width=w, height=max(200, min(h, room)))
+    frm.bind("<Configure>", fit_scroll)
+    canvas.bind("<Configure>", fit_scroll)
+    root.bind_all("<MouseWheel>", wheel)
     root.mainloop()
 
 

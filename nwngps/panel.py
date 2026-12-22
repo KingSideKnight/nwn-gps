@@ -125,7 +125,8 @@ def party_dots(d, party, P, color, side=None):
 
 
 # Arelith Resource Gathering Helper: nodes around you (snap.nodes), a diamond per node
-NODE_COLORS = {"herb": (110, 220, 90, 255), "ore": (200, 200, 210, 255), "gem": (205, 125, 255, 255)}
+NODE_COLORS = {"herb": (110, 220, 90, 255), "ore": (200, 200, 210, 255), "gem": (205, 125, 255, 255),
+               "wood": (222, 160, 96, 255)}
 NODE_R = 4
 
 
@@ -212,6 +213,14 @@ PICKER_ROWS = 9                      # result rows that fit; the list scrolls to
 PICKER_TOP, PICKER_ROW_H = 92, 44    # first result row's text line, and the step between rows
 TAGS = {"pin": "pin", "door": "door", "area": "area", "user": "saved", "spot": "spot", "clear": "",
         "save_here": "new saved place", "save_dest": "new saved place"}
+
+
+def tick(d, cx, cy, r, color, scale=SS):
+    """A check mark centred on (cx, cy), r = half its width (in unscaled pixels). Drawn, not typed:
+    Segoe UI Bold has no ✓ and showed an empty box."""
+    pts = [(cx - r, cy), (cx - r * 0.3, cy + r * 0.65), (cx + r, cy - r * 0.7)]
+    d.line([(x * scale, y * scale) for x, y in pts], fill=color, width=max(2, round(r * 0.32 * scale)),
+           joint="curve")
 
 
 def star(d, cx, cy, r, color, scale=SS, outline=(0, 0, 0, 230)):
@@ -419,7 +428,7 @@ def _guidance(d, g):
                                                  f"{'right' if a > 0 else 'left'} {abs(a):.0f}°")
         _text(d, 97, ARROW_Y + 12, f"{compass(g.bearing)}  ·  {turn}", 10, DIM)
     elif g.status == "ARRIVED":
-        _text(d, W / 2, ARROW_Y, "✓", 30, ROUTE, bold=True, anchor="mm")
+        tick(d, W / 2, ARROW_Y, 16, ROUTE)
     _text(d, 14, 36, g.line1, 10, PIN if g.status == "NO_ROUTE" else FG, width=W - 28)
     if g.line2:
         _text(d, 14, ARROW_Y + 42, g.line2, 8, DIM, width=W - 28)
