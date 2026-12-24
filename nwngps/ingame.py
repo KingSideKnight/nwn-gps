@@ -703,6 +703,7 @@ class InGame:
 
     def frame(self):
         self.session.read_party = self.settings.get("show_party", True) is not False
+        self.session.read_props = True
         self.session.read_nodes = bool(self.settings.get("arelith_gathering"))   # Arelith only (session checks)
         self.paths.set_prefer_roads(self.settings.get("prefer_roads", True) is not False)
         snap = self.session.poll()

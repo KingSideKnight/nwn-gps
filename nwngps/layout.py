@@ -56,6 +56,7 @@ DOOR_TAG = 0x1C8       # char*
 
 # CNWCPlaceable (recon/placeables.py; objects are 0x210 apart; no tag on the client)
 PLC_NAME = 0x170       # char*: "Resource (Coal)", "Torch Bracket"; empty for props you can't use
+PLC_APPEARANCE = 0x190  # u16: placeables.2da row (matched against 23 models, 2026-12-24)
 PLC_MODEL = 0x1E0      # char*: appearance model, e.g. "K10", "crys_grnt"
 
 # CNWCModule

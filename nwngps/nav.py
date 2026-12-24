@@ -161,6 +161,8 @@ class Navigator:
         if snap.state != "IN_GAME":
             g.line1 = "Game not running" if snap.state == "NO_GAME" else state_text(snap)
             return g
+        if self.paths and getattr(snap, "props", None) is not None:
+            self.paths.set_props(snap.area, snap.props)
         if self.plan is None or snap.area != self.plan_area or time.time() - self.plan_t > REPLAN_EVERY:
             self._replan(snap)
         x, y = snap.pos[:2]

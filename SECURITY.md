@@ -28,6 +28,9 @@ about every way outside data can reach it. This file lists those ways and what p
   release list, with a `NWN-GPS/<version>` user agent. GitHub sees your IP address; nothing about
   you, your game or your maps is sent. Nothing is downloaded or installed, and the link shown is
   built from the version number, never taken from the response.
+- **Placed objects.** To route around rocks, crates and scenery, NWN GPS reads the appearance
+  number, position and facing of the placed objects the game has loaded in your area. They're kept
+  in memory until you leave the area; only their count is logged, and nothing is saved or sent.
 - **Your group.** With "Show my group members on the maps" on (the default), NWN GPS reads the
   game's party bar, the portraits of your group and their summons and companions. For each one it
   reads only an object id, whether it's a player or an associate, and, if they're in your area,
@@ -43,7 +46,7 @@ about every way outside data can reach it. This file lists those ways and what p
   in memory for drawing until you leave the area, never saved to your maps, exported or sent
   anywhere. When you leave an area the logs get a summary: the nodes found (kind and name, no
   positions), how many were picked, and the names of other objects seen. Turn the setting off
-  (or set `"arelith_gathering": false`) and none of this is read.
+  (or set `"arelith_gathering": false`) and no names are read or logged.
 - Sharing maps only happens when you send a file yourself.
 - Exported maps (`Ctrl+Shift+E`, `cli export`) have play times and visit counts removed, and the
   list of maps you imported. They carry a random 16-hex-digit id for your map (made with

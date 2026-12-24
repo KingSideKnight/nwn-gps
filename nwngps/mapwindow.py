@@ -312,6 +312,7 @@ class Worker(threading.Thread):
             log("map window on: reading the game")
             self.session = Session(log=log)
         self.session.read_party = getattr(self, "show_party", True)
+        self.session.read_props = True
         self.session.read_nodes = getattr(self, "show_nodes", False)
         snap = self.session.poll()
         self.pid = self.session.mem.pid if self.session.mem else None

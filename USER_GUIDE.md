@@ -226,10 +226,12 @@ moved you, so NWN GPS judges each area change by where you were standing when it
 Teleports and deaths never move areas around on the world map; only walked exits place areas.
 **Inside the area you're in, directions follow the ground.** The tiles' own walkmeshes say where
 you can walk, so the route goes along streets, corridors and doorways instead of through walls and
-water. The arrow points at the next turn, and the distance is how far it is on foot. The first
+water, and up and down hills by the slopes, ramps and stairs, not over cliffs. The arrow points at the next turn, and the distance is how far it is on foot. The first
 time you enter an area it takes a moment (about a second) to work out; after that it's instant.
-It doesn't know about furniture, crates or people (they aren't part of the tiles), so expect the
-odd small detour, and a locked door looks like an open doorway. Where the only way to a spot is
+It also goes round rocks, trees, crates and other things placed in the area. The game loads some of
+those only as you get near, so the line can change when one turns out to be in the way. If they
+block every way, the line goes through them (it may be a gate that opens). It doesn't know about
+people, and a locked door looks like an open doorway. Where the only way to a spot is
 through a pair of doors facing each other across a wall or a belt of trees, the route goes in at
 one and out at the other, once you've seen both doors. Where an area's tiles can't be read,
 directions fall back to a straight line.

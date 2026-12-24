@@ -126,14 +126,17 @@ Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or a
   `panel_drag_*`; `ingame.MapPan` glides it back on release). Clicks on the full map arrive as `EV_MAPCLICK`
   events and are hit-tested against what the last frame drew (`FullMap.pick_at`).
 - **Walking paths:** `walkmesh.py` lays out each tile's walkmesh (.wok, restype 2016; walkable
-  materials from surfacemat.2da) like the tile art into a 0.5 m grid, cached as `<map key>.walk1`
-  beside the map PNGs. `Paths` runs A* (no corner cutting, then string-pulled to a few turns) on
+  materials from surfacemat.2da) like the tile art into a 0.5 m grid, cached as `<map key>.walk2`
+  beside the map PNGs. A step between neighbouring cells is closed where the ground between them is
+  unwalkable or jumps in height (cliffs; tile height steps come from the .set). Placed objects are
+  read live (`Session._props`), and the cells their .pwk covers are walked around
+  (`tests/test_walk_blocked.py`). `Paths` runs A* (no corner cutting, then string-pulled to a few turns) on
   its own thread; `Navigator` takes the result for the arrow (next turn) and distance (on foot) and
   falls back to a straight line without one. Server content is capped and validated; an area with
   mostly unreadable walkmeshes gets no grid (`tests/test_walkmesh.py`). For choosing routes,
   `walkmesh.distances` measures one point to all of an area's exits in a single search; `Paths`
   fills those tables in the background (areas on the route first, then nearest by hops, saved as
-  `<map key>.walkdist1`), `route.plan(walk=...)` uses them, and `Navigator` keeps the current route
+  `<map key>.walkdist2`), `route.plan(walk=...)` uses them, and `Navigator` keeps the current route
   unless another is at least 20 m / 10% shorter (`tests/test_walk_routes.py`). Long searches hand
   the GIL back every 512 cells: on Windows a waiting thread can otherwise lose a 15.6 ms timer tick
   per database call.

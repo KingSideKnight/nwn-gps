@@ -101,6 +101,10 @@ def world_from(nwsync_url, module_name):
     return site + u.path.rstrip("/").lower()
 
 
+PROPS_EVERY = 3.0       # seconds between reads of the area's placed objects
+MAX_PROPS = 5000        # never keep more than this many
+
+
 class _Search:
     def __init__(self, mem):
         self.mem, self.table, self.done, self.close_mem = mem, None, False, False
@@ -118,6 +122,8 @@ class Session:
         self.search = None           # the background search for the object table (a _Search)
         self.read_party = True       # read your group's positions (the "show_party" setting)
         self.read_nodes = False      # read gathering nodes (the "arelith_gathering" setting; Arelith only)
+        self.read_props = False      # read placed objects, for paths to go round (see _props)
+        self.props_read = (None, 0.0, ())   # (area, when, props): read at most every PROPS_EVERY s
         self.nodes_read = (None, 0.0, ())   # (area, when, nodes): read at most every READ_EVERY s
 
     # --- attach / detach --------------------------------------------------
@@ -270,7 +276,39 @@ class Session:
             s.party = self._party(area, cre)
         if gathering.enabled({"arelith_gathering": self.read_nodes}, s.world):
             s.nodes = self._nodes(area, s.area, s.pos)
+        if getattr(self, "read_props", False):
+            s.props = self._props(area, s.area, s.pos)
         return s
+
+    def _props(self, area, resref, here):
+        """The placed objects in this area, scenery included: a sorted tuple of (appearance, x, y,
+        facing x, facing y), for walkmesh.Paths.set_props. As with gathering nodes (_nodes), ones
+        the game loaded earlier this visit and dropped since are kept, unless one is missing right
+        near you: a door blown up, a crate smashed. The same tuple comes back until something
+        changes. Forgotten when you leave the area; nothing is saved."""
+        was, when, props = self.props_read
+        now = time.time()
+        if was == resref and now - when < PROPS_EVERY:
+            return props
+        m, vt, loaded = self.mem, self.vt["CNWCPlaceable"], set()
+        for oid in objects.area_ids(m, area):
+            o = self.table.lookup(oid) if self.table else None
+            b = m.read(o, L.PLC_APPEARANCE + 2) if o else None
+            if (not b or len(b) != L.PLC_APPEARANCE + 2 or struct.unpack_from("<Q", b)[0] != vt
+                    or struct.unpack_from("<Q", b, L.OBJ_AREA)[0] != area):
+                continue
+            x, y, _z, fx, fy, _fz = struct.unpack_from("<6f", b, L.OBJ_POS)
+            if all(math.isfinite(v) for v in (x, y, fx, fy)):
+                loaded.add((struct.unpack_from("<H", b, L.PLC_APPEARANCE)[0], round(x, 2), round(y, 2),
+                            round(fx, 3), round(fy, 3)))
+            if len(loaded) >= MAX_PROPS:
+                break
+        if was == resref:
+            loaded |= {p for p in props if p not in loaded
+                       and math.dist(here[:2], p[1:3]) > gathering.GONE_RANGE}
+        new = tuple(sorted(loaded))
+        self.props_read = (resref, now, props if was == resref and new == props else new)
+        return self.props_read[2]
 
     def _nodes(self, area, resref=None, here=None):
         """Gathering nodes in this area (see gathering.py): the ones the game has loaded, plus the
