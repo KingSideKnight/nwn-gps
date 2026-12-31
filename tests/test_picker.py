@@ -41,6 +41,32 @@ class PickerTest(unittest.TestCase):
         Picker.start(has_destination=True)
         self.assertEqual([r["name"] for r in pk.results], ["Clear destination", "City Gates"])
 
+    def test_how_far_each_result_is(self):
+        for a in ("a2", "a3", "a4"):
+            self.s.upsert_area(a, a.upper())
+        self.s.add_transition("a1", (1, 1, 0), "a2", (5, 5, 0))
+        self.s.add_transition("a2", (90, 90, 0), "a3", (5, 5, 0))
+        pk = P.Picker(self.s)
+        here = {"area": "a1", "x": 1, "y": 1, "z": 0, "suggest": ""}
+        pk.start(True, here=here)
+        far = lambda a: pk.how_far({"kind": "area", "area": a})
+        self.assertEqual([far(a) for a in ("a1", "a2", "a3", "a4")],
+                         ["in this area", "1 area away", "2 areas away", "no known way"])
+        self.assertEqual([pk.how_far(r) for r in pk.results], ["", ""])      # clear, save where I'm standing
+        pk.start(False)                                                      # not in game: nothing to say
+        self.assertEqual(far("a2"), "")
+
+    def test_a_long_name_keeps_its_end(self):
+        from PIL import Image, ImageDraw
+        from nwngps import panel
+        d = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+        name = "Southern Peninsula (Bitter Sands) Bandit Camp"
+        self.assertEqual(panel.fit(d, "Bandit Camp", 10, 280), "Bandit Camp")
+        short = panel.fit(d, name, 10, 200)
+        self.assertIn("…", short)
+        self.assertTrue(short.endswith("Bandit Camp"))
+        self.assertLessEqual(d.textlength(short, font=panel.font(10)), 200 * panel.SS)
+
     def test_navigation_backspace_escape(self):
         pk = P.Picker(self.s)
         pk.start(False)

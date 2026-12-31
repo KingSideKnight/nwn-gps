@@ -104,6 +104,20 @@ def edge_index(transitions, assume_reverse=True, places=None):
     return by_area
 
 
+def areas_away(index, start):
+    """{area: how many area changes it is from `start`, at the fewest} for every area with a known way there."""
+    away, now = {start: 0}, [start]
+    while now:
+        nxt = []
+        for area in now:
+            for t in index.get(area, ()):
+                if t["to_area"] not in away:
+                    away[t["to_area"]] = away[area] + 1
+                    nxt.append(t["to_area"])
+        now = nxt
+    return away
+
+
 def leg(walk, area, frm, to, first):
     """Metres from frm to to inside `area`: on foot if `walk` knows (walk(area, frm, to, first)
     -> metres, math.inf for no way, or None), else the straight line."""

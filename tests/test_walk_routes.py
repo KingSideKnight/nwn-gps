@@ -66,7 +66,7 @@ class Distances(Cached):
         p.want_distances([("a", WALLED, [(12.0, 2.0), (2.0, 2.0)], [(18.0, 2.0), (2.0, 2.0)])])
         self.assertTrue(wait(lambda: p.cost("a", (2.0, 2.0), (18.0, 2.0)) and p.cost("a", (12.0, 2.0), (18.0, 2.0))))
         self.assertGreater(p.cost("a", (12.0, 2.0), (18.0, 2.0)), 13)
-        self.assertTrue(wait(lambda: list(self.dir.glob("*.walkdist*"))))
+        self.assertTrue(wait(W.dist_path(*WALLED).exists))
         other = self.paths(fill=False)                                 # e.g. the map window: reads only
         other.want_distances([("a", WALLED, [(12.0, 2.0)], [(18.0, 2.0)])])
         self.assertTrue(wait(lambda: other.cost("a", (12.0, 2.0), (18.0, 2.0))))

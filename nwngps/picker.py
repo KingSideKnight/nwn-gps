@@ -7,6 +7,7 @@ place removes it. Picking a "Save ..." row asks for a name (Enter keeps the sugg
 """
 import json
 
+from . import route
 from .db import DATA_DIR, MAX_PLACE_NAME, PLACE
 
 VK_BACK, VK_TAB, VK_RETURN, VK_ESCAPE = 0x08, 0x09, 0x0D, 0x1B
@@ -52,6 +53,7 @@ class Picker:
         self.query, self.sel, self.results = "", 0, []
         self.has_destination = False
         self.dest, self.here = None, None
+        self.away = {}                   # {area: area changes from here}, to tell namesakes apart
         self.naming = None               # the place being named: {"area", "x", "y", "z", "suggest"}
         self.confirm = None              # id of the saved place a first Delete asked about
 
@@ -87,7 +89,16 @@ class Picker:
         self.open, self.query, self.sel = True, "", 0
         self.has_destination, self.dest, self.here = has_destination, dest, here
         self.naming, self.confirm = None, None
+        self.away = (route.areas_away(route.edge_index(self.store.transitions(), places=self.store.exit_places()),
+                                      here["area"]) if here and here.get("area") else {})
         self._refresh()
+
+    def how_far(self, row):
+        """"3 areas away", "in this area", "no known way" or "" (nothing to say) for a result."""
+        if not self.away or not row.get("area") or row["kind"] in ("clear", "save_here", "save_dest"):
+            return ""
+        n = self.away.get(row["area"])
+        return "no known way" if n is None else "in this area" if n == 0 else f"{n} area{'s' * (n > 1)} away"
 
     def selected(self):
         return self.results[self.sel] if self.results else None

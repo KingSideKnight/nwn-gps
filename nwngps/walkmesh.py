@@ -67,8 +67,8 @@ FAR_PENALTY = 1000.0                   # per cell short of an unreachable goal: 
 STRAY = 5.0                            # metres off the path before searching again
 LOST = 15.0                            # this far off, the old path is no help: straight line until the new one
 RETRY_AFTER = 10.0                     # seconds before trying again after "no path"
-GRID_VERSION = 2                       # bump when the grid format or rules change (new cache files)
-ROAD_VERSION = 1                       # ... and the road grids
+GRID_VERSION = 3                       # bump when the grid format or rules change (new cache files)
+ROAD_VERSION = 2                       # ... and the road grids
 ROAD_COST = 0.6                        # a step on a road costs this much of a step elsewhere
 ROAD_NAMES = {"road", "path", "trail"}  # edge crossers that are roads ("tracks" are mine rails: no)
 BRIDGE = "bridge"                      # a road over water, in tilesets that have roads at all
@@ -77,7 +77,7 @@ DIRT_REACH = 4.0                       # ... and how far from it dirt still coun
 DIRT_SHARE = 0.10                      # dirt marks the roads if it's this much of the road tiles' ground
 DIRT_RATIO = 3.0                       # ... and this many times its share everywhere else
 DIRT_FILL = 0.3                        # a road tile with less dirt than this much of its band: use the band
-DIST_VERSION = 2                       # ... and the walking-distance tables
+DIST_VERSION = 3                       # ... and the walking-distance tables
 GRID_STRETCH = 1.04                    # 8-direction grid steps vs a straight line: about 4% longer on average
 DOOR_GAP = 20.0                        # metres: two doors this close with no way between are a way through
 HERE_MOVED = 10.0                      # metres you move before the distances from you are worked out again
@@ -234,15 +234,19 @@ def _tri_area(t):
 # ---- the grid --------------------------------------------------------------------------------------
 def tile_mask(tris, walkable, orient, only=None):
     """TILE_CELLS x TILE_CELLS bool mask (row 0 = south) of one tile turned by `orient`: cells
-    whose centre lies on a walkable triangle and on no unwalkable one. only: just the triangles
-    of that (walkable) material."""
+    whose centre lies on a walkable triangle with no unwalkable one level with it or above (what's
+    under a bridge doesn't close it: see ground_lines). only: just the triangles of that (walkable)
+    material."""
     n = TILE_CELLS
     want = walkable if only is None else ({only} & walkable)
-    walk = np.zeros((n, n), dtype=bool)
-    block = np.zeros_like(walk)
+    walk = np.full((n, n), -np.inf)                # the highest of each at every cell centre
+    block = np.full((n, n), -np.inf)
     a = math.radians(90 * orient)
     ca, sa = math.cos(a), math.sin(a)
-    for x0, y0, x1, y1, x2, y2, mat in (t[:7] for t in tris):
+    for t in tris:
+        x0, y0, x1, y1, x2, y2, mat = t[:7]
+        if mat not in want and mat in walkable:
+            continue
         pts = [((5 + ca * x - sa * y) / CELL, (5 + sa * x + ca * y) / CELL) for x, y in ((x0, y0), (x1, y1), (x2, y2))]
         (ax, ay), (bx, by), (cx_, cy_) = pts
         gx0, gx1 = max(0, math.floor(min(ax, bx, cx_))), min(n - 1, math.ceil(max(ax, bx, cx_)))
@@ -256,11 +260,12 @@ def tile_mask(tris, walkable, orient, only=None):
         e0, e1, e2 = edge(ax, ay, bx, by), edge(bx, by, cx_, cy_), edge(cx_, cy_, ax, ay)
         eps = 1e-9
         inside = ((e0 >= -eps) & (e1 >= -eps) & (e2 >= -eps)) | ((e0 <= eps) & (e1 <= eps) & (e2 <= eps))
-        if mat in want:
-            walk[gy0:gy1 + 1, gx0:gx1 + 1] |= inside
-        elif mat not in walkable:
-            block[gy0:gy1 + 1, gx0:gx1 + 1] |= inside
-    return walk & ~block
+        area = (bx - ax) * (cy_ - ay) - (by - ay) * (cx_ - ax)
+        za, zb, zc = t[7:10] if len(t) > 7 else (0.0, 0.0, 0.0)
+        z = (e1 * za + e2 * zb + e0 * zc) / area if abs(area) > 1e-9 else max(za, zb, zc)
+        part = (walk if mat in want else block)[gy0:gy1 + 1, gx0:gx1 + 1]
+        part[inside] = np.maximum(part, z)[inside]
+    return (walk > -np.inf) & (walk - 0.01 > block)
 
 
 def ground_lines(tris, walkable):

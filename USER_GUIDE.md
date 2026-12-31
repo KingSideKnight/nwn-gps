@@ -106,7 +106,7 @@ upgrading keeps them.
 ## In the game
 | Keys | What it does |
 |---|---|
-| **Ctrl+Shift+F** | Choose a destination: type to search places, then **click** a result (or ↑/↓ or the mouse wheel to pick and Enter to go). Esc cancels. With nothing typed it lists your [saved places](#saved-places) and recent destinations |
+| **Ctrl+Shift+F** | Choose a destination: type to search places, then **click** a result (or ↑/↓ or the mouse wheel to pick and Enter to go). Each result says how many areas away it is, handy when two places share a name. Esc cancels. With nothing typed it lists your [saved places](#saved-places) and recent destinations |
 | **Ctrl+Shift+X** | Clear the destination (it also clears itself a few seconds after you arrive) |
 | **Ctrl+Shift+M** | Full-screen world map (press again, or **Esc**, to close). **Click** a building, a map pin or any spot to go there. Drag it or use the arrow keys to look around, mouse wheel or **+ / -** to zoom, **Home** to jump back to you |
 | **Ctrl+Shift+L** | Pin names on the full-screen map on / off (the dots stay; it remembers your choice) |

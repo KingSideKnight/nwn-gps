@@ -261,6 +261,20 @@ def picker_row_at(picker, x, y):
     return i if row < PICKER_ROWS and i < len(picker.results) else None
 
 
+def fit(d, s, size, width, bold=False):
+    """s, with its middle left out if it's wider than `width`: areas often differ only at the end
+    ("Southern Peninsula (Bitter Sands) Bandit Camp")."""
+    f = font(size, bold)
+    if d.textlength(s, font=f) <= width * SS:
+        return s
+    for keep in range(len(s) - 1, 1, -1):
+        tail = keep * 3 // 5
+        t = s[:keep - tail].rstrip() + "…" + s[len(s) - tail:].lstrip()
+        if d.textlength(t, font=f) <= width * SS:
+            return t
+    return "…"
+
+
 def render_picker(picker, area_name):
     """The destination picker: query box + results list, or naming a place you're saving."""
     img = Image.new("RGBA", (W * SS, H * SS), (0, 0, 0, 0))
@@ -303,13 +317,19 @@ def render_picker(picker, area_name):
         if saved:
             star(d, 22, y + 7, 6, STAR)
             x = 32
-        _text(d, x, y, (r["name"] or "")[:40], 10, color, bold=(i == picker.sel))
+        _text(d, x, y, fit(d, r["name"] or "", 10, W - 16 - x, i == picker.sel), 10, color, bold=(i == picker.sel))
         if saved and confirm is not None and confirm == r.get("id"):
             _text(d, 16, y + 18, "Press Delete again to remove", 8, WARN)
         elif kind == "save_dest" and r.get("suggest"):
             _text(d, 16, y + 18, f"{r['suggest']} · {area_name(r['area'])}"[:52], 8, DIM)
         elif r.get("area"):
-            _text(d, 16, y + 18, f"{TAGS.get(kind, kind)} · {area_name(r['area'])}"[:52], 8, DIM)
+            far = picker.how_far(r) if hasattr(picker, "how_far") else ""
+            where = area_name(r["area"])
+            line = TAGS.get(kind, kind) + (f" · {where}" if not far or where != r["name"] else "")
+            room = W - 32 - (d.textlength(far, font=font(8)) / SS + 10 if far else 0)
+            _text(d, 16, y + 18, fit(d, line, 8, room), 8, DIM)
+            if far:
+                _text(d, W - 16, y + 18, far, 8, FG, anchor="ra")
         y += PICKER_ROW_H
     rest = len(picker.results) - first - PICKER_ROWS
     if rest > 0:

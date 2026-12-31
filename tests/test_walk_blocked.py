@@ -92,6 +92,15 @@ class Ground(Cached):
     def test_whats_under_a_bridge_doesnt_close_it(self):
         z = W.ground_lines(W.parse_wok(BRIDGE), {1})[0]
         self.assertTrue((z == 1.0).all())
+        for orient in range(4):
+            self.assertTrue(W.tile_mask(W.parse_wok(BRIDGE), {1}, orient).all())
+
+    def test_whats_level_or_above_does_close_it(self):
+        floor = [(-5, -5, 5, -5, 5, 5, 1, 0, 0, 0), (-5, -5, 5, 5, -5, 5, 1, 0, 0, 0)]
+        for z in (0.0, 2.0):
+            over = [(*t[:6], 2, z, z, z) for t in floor]
+            self.assertFalse(W.tile_mask(floor + over, {1}, 0).any())
+            self.assertFalse(W.tile_mask(over + floor, {1}, 0).any())
 
     def test_a_steep_slope_is_still_a_way_up(self):
         self.assertEqual(len(W.find_path(self.grid(SLOPE), (1.2, 5.2), (8.8, 5.2))), 2)
@@ -109,7 +118,7 @@ class Ground(Cached):
 
     def test_the_saved_grid_is_the_same(self):
         self.assertTrue((self.grid(CLIFF) == self.grid(CLIFF)).all())
-        self.assertEqual(len(list(self.dir.glob("*.walk2"))), 1)
+        self.assertEqual(len(list(self.dir.glob(f"*.walk{W.GRID_VERSION}"))), 1)
 
     def test_nearest_spot_stays_on_this_side_of_the_cliff(self):
         grid = self.grid(mesh([flat(-5, -5, 0, 5, 5.0), flat(0, -5, 5, 5)]))
