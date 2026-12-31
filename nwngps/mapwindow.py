@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw
 from . import __version__, config, maps, walkmesh
 from .db import DATA_DIR, Store, db_name
 from .fullmap import FullMap, _text, fit_text
-from .hud import read_target, resolve_target, set_target
+from .hud import ROUTE_FILE, read_target, resolve_target, set_target
 from .nav import Navigator, compass, state_text
 from .panel import _arrow, tick
 from .session import IN_GAME, UNSUPPORTED, Session
@@ -335,7 +335,7 @@ class Worker(threading.Thread):
         if tgt != self.target:
             self.target = tgt
             dest = resolve_target(self.store, tgt)
-            self.nav = Navigator(self.store, dest, self.paths) if dest else None
+            self.nav = Navigator(self.store, dest, self.paths, follow=ROUTE_FILE) if dest else None
         if snap.area != self.area:
             self.area = snap.area
             try:

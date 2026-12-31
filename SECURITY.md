@@ -30,7 +30,8 @@ about every way outside data can reach it. This file lists those ways and what p
   built from the version number, never taken from the response.
 - **Placed objects.** To route around rocks, crates and scenery, NWN GPS reads the appearance
   number, position and facing of the placed objects the game has loaded in your area. They're kept
-  in memory until you leave the area; only their count is logged, and nothing is saved or sent.
+  in memory until you leave the area, never saved to your maps or sent. The logs get their count,
+  and, when nothing but objects seems to lead somewhere, the model and position of up to five of them.
 - **Your group.** With "Show my group members on the maps" on (the default), NWN GPS reads the
   game's party bar, the portraits of your group and their summons and companions. For each one it
   reads only an object id, whether it's a player or an associate, and, if they're in your area,

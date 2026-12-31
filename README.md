@@ -137,7 +137,9 @@ Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or a
   `walkmesh.distances` measures one point to all of an area's exits in a single search; `Paths`
   fills those tables in the background (areas on the route first, then nearest by hops, saved as
   `<map key>.walkdist2`), `route.plan(walk=...)` uses them, and `Navigator` keeps the current route
-  unless another is at least 20 m / 10% shorter (`tests/test_walk_routes.py`). Long searches hand
+  unless another is at least 20 m / 10% shorter (`tests/test_walk_routes.py`). The panel shares its
+  route in `nav_route.json` and the map window follows it while it's live, so the two always agree
+  (`tests/test_route_agree.py`). Long searches hand
   the GIL back every 512 cells: on Windows a waiting thread can otherwise lose a 15.6 ms timer tick
   per database call.
 - **Map window (experimental):** `mapwindow.py` is a third launcher part, idle until `"map_window"` is on

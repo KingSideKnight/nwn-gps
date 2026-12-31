@@ -35,7 +35,7 @@ from pathlib import Path
 from . import maps, panel, walkmesh, worldmap
 from .resources import Resources
 from .db import DATA_DIR, Store
-from .hud import read_target, resolve_target, set_target
+from .hud import ROUTE_FILE, read_target, resolve_target, set_target
 from .memory import k32, modules
 from .nav import Navigator
 from .fullmap import FullMap, frame_size
@@ -679,7 +679,7 @@ class InGame:
         if tgt != self.target:
             self.target = tgt
             dest = resolve_target(self.store, tgt)
-            self.nav = Navigator(self.store, dest, self.paths) if dest else None
+            self.nav = Navigator(self.store, dest, self.paths, lead=ROUTE_FILE) if dest else None
             log(f"destination: {dest['name']} in {self.store.area_name(dest['area'])}" if dest
                 else "destination cleared")
 

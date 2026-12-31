@@ -56,7 +56,7 @@ MAX_PROPS = 5000                       # placed objects looked at in one area
 PROP_REACH = 60.0                      # metres: a collision shape can't be bigger than this either way
 PROP_GOAL = 3.0                        # metres: near enough to a spot that has a prop on it
 PROP_CLEAR = 0.3                       # metres you need beside a prop (about half a person)
-BLOCKED_DETOUR = 200.0                 # metres added to an exit you can only reach through props
+BLOCKED_DETOUR = 50.0                  # metres added to an exit you can only reach through props (often an open gate)
 MAX_WOK_BYTES = 4 * 1024 * 1024
 MAX_WOK_ITEMS = 50000                  # vertices / faces in one tile walkmesh (real ones: a few hundred)
 MAX_2DA_BYTES = 256 * 1024
@@ -545,6 +545,17 @@ class Grids:
             for part in range(0, len(at), 64):         # a detailed shape: a few at a time
                 out[y0:y1, x0:x1] |= near_triangles(px, py, at[part:part + 64].reshape(-1, 6), PROP_CLEAR)
         return out
+
+    def in_the_way(self, shape, props, points, end):
+        """What the path along points runs into, for the log: up to 5 of the props."""
+        out = []
+        for p in props[:MAX_PROPS]:
+            if self.shape(p[0]) is None or not crosses(self.props_mask(shape, (p,)), points, end):
+                continue
+            out.append(f"{self.props.get(p[0])} ({p[1]:.0f}, {p[2]:.0f})")
+            if len(out) == 5:
+                break
+        return ", ".join(out)
 
     def mask(self, model, orient, only=None):
         if not model:
@@ -1327,7 +1338,7 @@ class Paths:
                     with self.lock:
                         prefer = self.prefer_roads
                     self._find(want, grid, roads_of(*layout) if prefer and grid is not None else None,
-                               mask)
+                               mask, lambda pts, end: grids.in_the_way(grid.shape, props[1], pts, end))
                 elif here_want and layout and here_want[0] == layout[0]:
                     self._from_here(here_want, grid_of(*layout), mask)
                 else:
@@ -1355,7 +1366,7 @@ class Paths:
         self.wake.set()
         return True
 
-    def _find(self, want, grid, roads=None, props=None):
+    def _find(self, want, grid, roads=None, props=None, blame=None):
         t0 = time.time()
         with self.lock:
             doors = self.doors.get(want[0], ())
@@ -1374,6 +1385,9 @@ class Paths:
         self.log(f"paths: {want[0]} {'found' if points else 'no path'} "
                  f"in {time.time() - t0:.2f}s" + (f", {len(points) - 2} turns" if points else "")
                  + (", through props (no way round)" if blocked else ""))
+        if blocked and blame and getattr(self, "_blamed", None) != (want[0], want[2]):
+            self._blamed = (want[0], want[2])          # once per spot, not at every step
+            self.log(f"paths: {want[0]} in the way: {blame(points, points[-1])}")
         self.wake.set()                                # more may be waiting
 
     def _from_here(self, here_want, grid, props=None):

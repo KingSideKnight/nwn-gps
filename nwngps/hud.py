@@ -18,6 +18,7 @@ from .rtss import RTSS
 from .session import IN_GAME, Session
 
 TARGET_FILE = DATA_DIR / "nav_target.json"
+ROUTE_FILE = DATA_DIR / "nav_route.json"     # the panel's route, for the map window (nav.Navigator)
 GREEN, WHITE, GREY, GOLD = "4CD964", "FFFFFF", "9AA5AE", "F2C94C"
 
 
