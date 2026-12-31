@@ -115,6 +115,7 @@ RETIRE_AFTER = 3          # visits in a row without a pin / door before it is hi
 GOOD_SCAN = 0.5           # a visit only counts if it saw at least this share of the nearby known ones
 PASSED_NEAR = 15.0        # metres: the game only loads doors near you (an area's count varies 33-47
                           # as you walk), so something counts as missed only if a scan ran this close
+SHIP_NEAR = 25.0          # metres: a ship lets you off this close to its own pin (seen: 5 - 19 m)
 SAME_DOOR = 1.5           # metres: two links starting this close (or at the same door) share an exit
 PLACE = "user"            # pois.kind of a place you saved yourself (never retired by visits, never an exit)
 MAX_PLACE_NAME = 60
@@ -851,14 +852,14 @@ class Store:
 
     def exit_places(self):
         """What the router needs to judge where you came out: {"pois": {area: [(x, y)]} (doors and
-        pins still there), "sizes": {area: (w, h) tiles}}."""
+        pins still there), "sizes": {area: (w, h) tiles}}, and "ships": the ship_links()."""
         pois, sizes = {}, {}
         for r in self.db.execute("SELECT area, x, y FROM pois WHERE retired IS NULL AND kind IN ('pin','door')"):
             pois.setdefault(r[0], []).append((r[1], r[2]))
         for r in self.db.execute("SELECT resref, width, height FROM areas"):
             if r[1] and r[2]:
                 sizes[r[0]] = (r[1], r[2])
-        return {"pois": pois, "sizes": sizes}
+        return {"pois": pois, "sizes": sizes, "ships": self.ship_links()}
 
     def area_pois(self, area):
         """Current (not retired) pins, doors and your own markers in an area, for drawing, plus
@@ -931,7 +932,69 @@ class Store:
     def transitions(self, include_unconfirmed=False, include_stale=False):
         where = [w for w, on in (("confirmed=1", not include_unconfirmed), ("stale IS NULL", not include_stale)) if on]
         q = "SELECT * FROM transitions" + (" WHERE " + " AND ".join(where) if where else "")
-        return self.db.execute(q).fetchall()
+        rows = self.db.execute(q).fetchall()
+        choice = self.choice_links()
+        if choice and where:                 # where a ship goes stays true when you take it elsewhere
+            have = {r["id"] for r in rows}
+            rows += [r for r in self.db.execute("SELECT * FROM transitions WHERE COALESCE(kind,'walk') "
+                                                "IN ('walk','portal','jump')").fetchall()
+                     if r["id"] in choice and r["id"] not in have]
+        return rows
+
+    def choice_links(self):
+        """Ids of the links through exits that go to several places: a ship that asks where to, a
+        plane's gate that sends you back where you came from. Not a door the server re-pointed,
+        which also has two destinations on record but only leads to the newer one. It's a choice if
+          - it has led to three places or more, or
+          - it has gone back to an earlier one after leading elsewhere, or
+          - it left you beside a pin of its own name ("Laurick's Ship" to "Laurick's Ship");
+        and then every trip from one pin of that name to another is one too, the first included.
+        An exit whose pin or door is gone doesn't count. Worked out from the links each time they
+        change: nothing is stored."""
+        version = (self.links_version(), tuple(self.db.execute(
+            "SELECT COUNT(*), SUM(retired IS NULL) FROM pois WHERE kind IN ('pin','door')").fetchone()))
+        if getattr(self, "_choice", (None,))[0] == version:
+            return self._choice[1]
+        pins, kept = {}, set()
+        for p in self.db.execute("SELECT id, area, name, x, y FROM pois WHERE kind='pin' AND retired IS NULL"):
+            pins.setdefault(p["area"], []).append(p)
+        for p in self.db.execute("SELECT id FROM pois WHERE retired IS NULL"):
+            kept.add(p["id"])
+
+        def names(area, x, y):
+            return {p["name"] for p in pins.get(area, ()) if p["name"] and dist(p["x"], p["y"], x, y) <= SHIP_NEAR}
+
+        links = [t for t in self.db.execute("SELECT * FROM transitions WHERE to_area != from_area "
+                                            "AND COALESCE(kind,'walk') IN ('walk','portal','jump')")]
+        ends = {t["id"]: names(t["from_area"], t["from_x"], t["from_y"]) & names(t["to_area"], t["to_x"], t["to_y"])
+                for t in links}
+        name_of = {p["id"]: p["name"] for a in pins.values() for p in a}
+        by_area, out, ships = {}, set(), set()
+        for t in links:
+            if t["kind"] != "jump" and t["via_poi"] in kept:
+                by_area.setdefault(t["from_area"], []).append(t)
+        for area in by_area.values():
+            for t in area:
+                group = [o for o in area if dist(o["from_x"], o["from_y"], t["from_x"], t["from_y"]) < SAME_DOOR]
+                if len({o["to_area"] for o in group}) < 2:
+                    continue
+                own = name_of.get(t["via_poi"])
+                ship = own is not None and any(own in ends[o["id"]] for o in group)
+                back = any(a["to_area"] != b["to_area"] and None not in (a["first_seen"], a["last_seen"], b["first_seen"])
+                           and a["first_seen"] < b["first_seen"] < a["last_seen"] for a in group for b in group)
+                if ship or back or len({o["to_area"] for o in group}) > 2:
+                    out |= {o["id"] for o in group}
+                if ship:
+                    ships.add(own)
+        out |= {i for i, shared in ends.items() if shared & ships}
+        self._choice = (version, out, {i for i, shared in ends.items() if shared & ships})
+        return out
+
+    def ship_links(self):
+        """The choice_links() from one pin to another of the same name: you say where to, so
+        directions can count on them."""
+        self.choice_links()
+        return self._choice[2]
 
     def poi(self, pid):
         return self.db.execute("SELECT * FROM pois WHERE id=?", (pid,)).fetchone()

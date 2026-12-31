@@ -216,9 +216,14 @@ moved you, so NWN GPS judges each area change by where you were standing when it
 - Moving within the same area (a short teleport, a DM jump nearby) records nothing.
 - **Exits that go to different places:** some portals take you somewhere different each time (a
   plane that returns you to wherever you came in from, a ship or portal that asks where to go).
-  Once an exit has taken you to two different areas, directions avoid it and walk instead; it's
-  only used when there's no other known way, and the panel then says "This exit has led to
-  different places: pick ... if asked". No way back is assumed through such an exit either.
+  Once an exit has taken you to three different areas, or back to an earlier one, directions avoid
+  it and walk instead; it's only used when there's no other known way, and the panel then says
+  "This exit has led to different places: pick ... if asked". No way back is assumed through such
+  an exit either. (An exit that has only changed where it leads once is taken for a door the
+  server moved: the new place counts.)
+- **Ships:** when an exit with several destinations lets you off beside a pin with the same name as
+  the one you left from, it's a ship you can tell where to go. Directions use it freely for every
+  trip you've made on it, and the world map draws no lines for it.
 - **Coming out in the middle of an area:** a way back is only assumed when you came out next to a
   door, a map pin or the map edge, the way a normal exit puts you. A portal that drops you in the
   middle of an area (say, the way out of a plane you teleported into) never becomes a way in.

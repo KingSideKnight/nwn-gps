@@ -76,6 +76,10 @@ def with_reverse_edges(transitions, places=None):
     when you came out in the middle of an area (a portal back from a plane, a scripted drop):
     those get no assumed way back. `places` (Store.exit_places()) enables that last check."""
     edges = routable(transitions)
+    ships = (places or {}).get("ships", ())
+    for e in edges:
+        if ships and e.get("id") in ships:
+            e["ship"] = True             # several places, but you choose: see cost below
     by_pair = {}                         # (from, to) -> edges: keeps this linear in the edge count
     for e in edges:
         by_pair.setdefault((e["from_area"], e["to_area"]), []).append(e)
@@ -132,7 +136,8 @@ def leg(walk, area, frm, to, first):
 
 def step_cost(t):
     """The cost of taking exit t itself (a loading screen, plus doubts about it)."""
-    return LOAD_COST + (REVERSE_COST if t.get("assumed") else 0.0) + (AMBIGUOUS_COST if t.get("ambiguous") else 0.0)
+    return LOAD_COST + (REVERSE_COST if t.get("assumed") else 0.0) + (
+        AMBIGUOUS_COST if t.get("ambiguous") and not t.get("ship") else 0.0)
 
 
 def route_cost(steps, start_area, start_xy, goal_xy=None, walk=None):

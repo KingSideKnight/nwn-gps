@@ -320,7 +320,7 @@ class FullMap:
                 end_line()                   # leaving from somewhere not on this map
             else:
                 line.append(start)
-                if (t.get("kind") or "walk") in ("portal", "jump"):
+                if (t.get("kind") or "walk") in ("portal", "jump") or t.get("ship"):
                     out["hops"].append(start)
                     end_line()
             arrive = spot(t["to_area"], (t["to_x"], t["to_y"]))

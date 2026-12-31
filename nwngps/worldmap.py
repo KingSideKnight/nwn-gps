@@ -22,6 +22,8 @@ except ImportError:                    # running from source without numpy: the 
     np = None
 
 CONFLICT = 15.0      # metres: a link that would put an already-placed area this far off disagrees
+from .route import arrived_at_exit
+
 EXIT_EDGE = 20.0     # metres: an exit this close to an edge counts as an edge exit
 ENTRY_EDGE = 25.0    # entry waypoints are often placed further in
 LINE_PAD = 6         # pixels: room kept between an area's name and a dashed line (see _place_names)
@@ -107,6 +109,27 @@ class World:
         return min(xs), min(ys), max(xs), max(ys)
 
 
+def land_links(store):
+    """The recorded links as the map should see them, as dicts: a ship (see Store.choice_links) or a
+    magic portal by the edge of an area counts as a jump, however it was recorded. It's a way there,
+    but it doesn't make the two places neighbours: no line, and it never places anything."""
+    choice, spots = store.choice_links(), store.exit_places()
+    size = {a: (w * 10, h * 10) for a, (w, h) in spots["sizes"].items()}
+    out = []
+    for t in map(dict, store.transitions(include_unconfirmed=True)):
+        kind, a, b = t["kind"] or "walk", t["from_area"], t["to_area"]
+        ship = kind in ("walk", "portal") and t["id"] in choice
+        if kind == "portal" and a in size and b in size and not arrived_at_exit(t, spots):
+            # off one edge, out in the middle somewhere that doesn't even face it. (Facing edges
+            # are a server border whose way in is set well back.)
+            ea, eb = crossing_edges(t, size[a], size[b])
+            ship = ship or bool(ea and eb and eb != OPPOSITE[ea])
+        if ship:
+            t["kind"], t["confirmed"] = "jump", 1
+        out.append(t)
+    return out
+
+
 def build(store, maps=None):
     """`maps` (a maps.Maps) lets us tell interiors from exteriors by their tileset; only
     exterior<->exterior edge crossings are placed geographically (stairs in a building can
@@ -122,7 +145,7 @@ def build(store, maps=None):
     # Only walk/portal links say where areas are. Untrusted jumps and anything to do with dying
     # are left out entirely (a spell cast at a map edge must not glue two areas together).
     # Most-used links first, so one odd link can't outvote a well-trodden one.
-    links = sorted(store.transitions(include_unconfirmed=True), key=lambda t: -(t["count"] or 1))
+    links = sorted(land_links(store), key=lambda t: -(t["count"] or 1))
     through_door = _door_pairs(store, links, interior)
     deep = _deep_doors(store, links)
     weak = {}         # like geo, for joins through a door well in from the edge (see _deep_doors)
@@ -312,7 +335,7 @@ def check(world, store, maps=None):
     def name(a):
         return areas[a]["name"] if a in areas else a
 
-    links = store.transitions(include_unconfirmed=True)
+    links = land_links(store)
     interior = {a: (maps.is_interior(r["tileset"]) if maps else None) for a, r in areas.items()}
     out = [f"off the map: {name(a)} (outdoor land walked into)"
            for a in land_walked_into(links, world.size, interior) if a not in world.origin]
