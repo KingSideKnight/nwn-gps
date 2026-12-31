@@ -5,6 +5,7 @@
 In the game:
   Ctrl+Shift+F   destination picker (type to search, Up/Down, Enter, Esc)
   Ctrl+Shift+X   clear the destination (it also clears itself 10 s after you arrive)
+  Ctrl+Shift+N   next route: step through the ways there (on foot, by ship, longer ones)
   Ctrl+Shift+G   show / hide the panel
   Ctrl+Shift+M   full-screen world map (press again or Esc to close; click a place to go there)
   Ctrl+Shift+E   export your map to Documents\\NWN GPS\\Exports (to share)
@@ -40,7 +41,7 @@ from .memory import k32, modules
 from .nav import Navigator
 from .fullmap import FullMap, frame_size
 from .picker import (EV_CHAR, EV_CLEAR, EV_EXPORT, EV_FULLMAP, EV_IMPORT, EV_KEY, EV_LABELS, EV_MAPCLICK,
-                     EV_MAPKEY, EV_MOVED, EV_OPEN, EV_PICKCLICK, EV_TOGGLE, EV_WINDOW, Picker, remember)
+                     EV_MAPKEY, EV_MOVED, EV_OPEN, EV_PICKCLICK, EV_ROUTE, EV_TOGGLE, EV_WINDOW, Picker, remember)
 from . import share
 
 TOAST_SECONDS = 8.0
@@ -395,9 +396,8 @@ class InGame:
         """Hotkeys from settings.json -> the DLL's key table and the panel legend."""
         from . import config, hotkeys
         hk = hotkeys.resolve(config.load_settings()["hotkeys"], warn=log)
-        t1, t2 = hotkeys.table_bytes(hk)
-        self.shm.m[hotkeys.TABLE_OFFSET:hotkeys.TABLE_OFFSET + len(t1)] = t1
-        self.shm.m[hotkeys.TABLE2_OFFSET:hotkeys.TABLE2_OFFSET + len(t2)] = t2
+        for at, table in hotkeys.table_bytes(hk):
+            self.shm.m[at:at + len(table)] = table
         panel.set_legend(hotkeys.legend_rows(hk), {a: v[2] for a, v in hk.items()})
         self.hotkey_text = ", ".join(f"{v[2]} {hotkeys.LABELS[a].lower()}" for a, v in hk.items())
 
@@ -596,6 +596,12 @@ class InGame:
                 log(f"hotkey: pin names {'on' if self.pin_labels else 'off'}")
             elif t == EV_WINDOW:
                 self.toggle_map_window()
+            elif t == EV_ROUTE:
+                if self.nav:
+                    self.nav.next_route()
+                else:
+                    self.notify("Choose a destination first", "info")
+                log("hotkey: next route")
             elif t == EV_CLEAR:
                 log("hotkey: clear destination")
                 set_target(None)
@@ -727,6 +733,9 @@ class InGame:
         elif snap.state == IN_GAME and time.time() - self.pois_checked > POIS_CHECK_EVERY:
             self.load_pois(snap.area)         # the recorder saves an area's pins / doors after we arrive
         g = self.nav.update(snap) if self.nav else None
+        said = self.nav.pop_said() if self.nav else None
+        if said:
+            self.notify(said, "info")
         self.auto_clear(g)
         if time.time() - self.inbox_checked > INBOX_CHECK_EVERY:
             self.inbox_n, self.inbox_checked = len(share.inbox_files()), time.time()
@@ -749,7 +758,7 @@ class InGame:
                    tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
                    tuple((k, round(x * 2), round(y * 2)) for k, x, y in getattr(snap, "party", None) or ()),
                    getattr(snap, "nodes", None) or (),
-                   (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None,
+                   (g.status, g.line1, g.line2, g.route, round(g.distance or 0), g.target, len(g.path or ())) if g else None,
                    pan)
         if key != self.last_key:
             if self.picker.open:

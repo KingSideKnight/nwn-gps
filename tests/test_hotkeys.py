@@ -26,12 +26,13 @@ class Hotkeys(unittest.TestCase):
 
     def test_table_layout_matches_dll_order(self):
         r = H.resolve({})
-        t, t2 = H.table_bytes(r)
+        (_, t), (at2, t2), (at3, t3) = H.table_bytes(r)
         self.assertEqual(len(t), 7 * 8)
         self.assertEqual(struct.unpack_from("<II", t, 0), (ord("F"), 3))      # HK_SEARCH first
         self.assertEqual(struct.unpack_from("<II", t, 5 * 8), (ord("I"), 3))  # HK_IMPORT
         self.assertEqual(struct.unpack_from("<II", t, 6 * 8), (ord("L"), 3))  # HK_LABELS last in table 1
         self.assertEqual(struct.unpack_from("<II", t2, 0), (ord("W"), 3))     # HK_WINDOW in table 2 (v6)
+        self.assertEqual(struct.unpack("<II", t3), (ord("N"), 3))              # HK_ROUTE in table 3 (v8)
         src = (Path(__file__).resolve().parent.parent / "native" / "nwngps_gl.c").read_text(encoding="utf-8")
         self.assertIn(f"#define HK_COUNT {len(H.ORDER)}", src)               # DLL knows every key
         self.assertIn(f"#define HK_TABLE1 {H.TABLE1_COUNT}", src)
@@ -39,7 +40,13 @@ class Hotkeys(unittest.TestCase):
         self.assertEqual(ingame.O_MAP_INPUT, H.TABLE_OFFSET + H.TABLE1_COUNT * 8)   # map input right after it
         self.assertIn("map_wheel;   /* at offset 1336 */", src)
         self.assertEqual(H.TABLE2_OFFSET, ingame.O_MAP_RECT + 16)            # table 2 right after map_rect
-        self.assertIn(f"hotkeys2[HK_COUNT - HK_TABLE1][2];           /* at offset {H.TABLE2_OFFSET} */", src)
+        self.assertIn(f"#define HK_TABLE2 {H.TABLE2_COUNT} ", src)
+        self.assertIn(f"hotkeys2[HK_TABLE2][2];                      /* at offset {H.TABLE2_OFFSET} */", src)
+        self.assertEqual(ingame.O_PY_STATE, at2 + len(t2))                   # the picker state right after it
+        self.assertEqual(at3, ingame.O_PY_STATE + 8)                         # and table 3 after that
+        self.assertIn(f"hotkeys3[HK_COUNT - HK_TABLE1 - HK_TABLE2][2];   /* at offset {at3} */", src)
+        from nwngps import picker
+        self.assertIn(f"#define EV_ROUTE {picker.EV_ROUTE}u", src)
 
     def test_legend_groups_common_modifiers(self):
         rows = H.legend_rows(H.resolve({}))

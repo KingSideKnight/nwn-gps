@@ -64,6 +64,7 @@ Smart App Control.
 |---|---|
 | **Ctrl+Shift+F** | Search for a destination, or pick a saved place |
 | **Ctrl+Shift+X** | Clear the destination |
+| **Ctrl+Shift+N** | Next route: on foot, by ship, by portal, or a longer way round |
 | **Ctrl+Shift+M** | Full-screen world map |
 | **Ctrl+Shift+G** | Hide / show the panel |
 | **Ctrl+Shift+E / I** | Export your map / import maps from friends |

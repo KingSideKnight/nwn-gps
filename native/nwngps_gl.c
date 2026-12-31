@@ -25,7 +25,7 @@
 #include <string.h>
 
 /* ---- shared memory layout v2 (keep in sync with nwngps/ingame.py) ---- */
-#define DLL_VERSION 7u
+#define DLL_VERSION 8u
 #define SHM_NAME L"nwngps_overlay_v3"
 #define SHM_MAGIC 0x5350474Eu /* 'NGPS' */
 #define MAX_W 2048
@@ -52,6 +52,7 @@
 #define EV_MAPCLICK 12u /* left click (not a drag) on the open full map: code = x | y << 16, window pixels */
 #define EV_WINDOW 13u  /* v6, Ctrl+Shift+W: map window (for a second monitor) on / off */
 #define EV_PICKCLICK 14u /* v7, left click on the open picker: code = x | y << 16, pixels of the panel image */
+#define EV_ROUTE 15u   /* v8, Ctrl+Shift+N: the next route to the destination */
 #define PY_STATE_VALID 0x100u /* py_state: Python (v7+) says whether the picker is open (bit 0) */
 #define CLICK_SLOP 5    /* pixels the mouse may move between press and release and still be a click */
 
@@ -64,13 +65,14 @@
 typedef struct { uint32_t type, code, mods, pad; } ShmEvent;
 
 /* configurable hotkeys (v4), in this order; Python fills the table from settings.json */
-#define HK_COUNT 8
+#define HK_COUNT 9
 #define HK_TABLE1 7      /* entries in the v4 table at offset 1280; later ones live in hotkeys2 */
-enum { HK_SEARCH, HK_CLEAR, HK_MAP, HK_HIDE, HK_EXPORT, HK_IMPORT, HK_LABELS, HK_WINDOW };
+#define HK_TABLE2 1      /* entries in the v6 table at offset 1376; later ones live in hotkeys3 */
+enum { HK_SEARCH, HK_CLEAR, HK_MAP, HK_HIDE, HK_EXPORT, HK_IMPORT, HK_LABELS, HK_WINDOW, HK_ROUTE };
 static const uint32_t HK_DEFAULT[HK_COUNT][2] = {{'F', 3}, {'X', 3}, {'M', 3}, {'G', 3}, {'E', 3}, {'I', 3}, {'L', 3},
-                                                 {'W', 3}};
+                                                 {'W', 3}, {'N', 3}};
 static const uint32_t HK_EVENT[HK_COUNT] = {EV_OPEN, EV_CLEAR, EV_FULLMAP, EV_TOGGLE, EV_EXPORT, EV_IMPORT, EV_LABELS,
-                                            EV_WINDOW};
+                                            EV_WINDOW, EV_ROUTE};
 
 typedef struct {
     uint32_t magic, version;
@@ -100,12 +102,14 @@ typedef struct {
        mini map to drag (old Python), so clicks on the panel go to the game as before */
     volatile uint32_t map_rect[4];                        /* at offset 1360 */
     /* v6: hotkeys added after the v4 table (same format): the map window */
-    uint32_t hotkeys2[HK_COUNT - HK_TABLE1][2];           /* at offset 1376 */
+    uint32_t hotkeys2[HK_TABLE2][2];                      /* at offset 1376 */
     /* v7: Python's picker state (PY_STATE_VALID | open) and how many events it had read when it
        wrote it. Once Python has caught up with every event, its word decides whether we keep the
        keyboard, so a picker that stays open after Enter (naming a saved place) or that a click
        closed is followed exactly. 0 = old Python: we decide on Enter / Esc as before. */
     volatile uint32_t py_state, py_ev_seen;               /* at offset 1384 */
+    /* v8: hotkeys added after the v6 table (same format): the next route */
+    uint32_t hotkeys3[HK_COUNT - HK_TABLE1 - HK_TABLE2][2];   /* at offset 1392 */
 } ShmHeader;
 
 /* ---- GL constants / function pointers beyond GL 1.1 ---- */
@@ -657,7 +661,9 @@ static LRESULT CALLBACK hooked_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 uint32_t mods = (shift ? 1u : 0u) | (ctrl ? 2u : 0u) | (GetKeyState(VK_MENU) < 0 ? 4u : 0u);
                 int i;
                 for (i = 0; i < HK_COUNT; i++) {
-                    const uint32_t *hk = i < HK_TABLE1 ? g_shm->hotkeys[i] : g_shm->hotkeys2[i - HK_TABLE1];
+                    const uint32_t *hk = i < HK_TABLE1 ? g_shm->hotkeys[i]
+                                       : i < HK_TABLE1 + HK_TABLE2 ? g_shm->hotkeys2[i - HK_TABLE1]
+                                       : g_shm->hotkeys3[i - HK_TABLE1 - HK_TABLE2];
                     uint32_t vk = hk[0], m = hk[1];
                     if (!vk) { vk = HK_DEFAULT[i][0]; m = HK_DEFAULT[i][1]; }
                     if ((uint32_t)wp == vk && mods == m) {

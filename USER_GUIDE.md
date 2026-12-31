@@ -108,6 +108,7 @@ upgrading keeps them.
 |---|---|
 | **Ctrl+Shift+F** | Choose a destination: type to search places, then **click** a result (or ↑/↓ or the mouse wheel to pick and Enter to go). Each result says how many areas away it is, handy when two places share a name. Esc cancels. With nothing typed it lists your [saved places](#saved-places) and recent destinations |
 | **Ctrl+Shift+X** | Clear the destination (it also clears itself a few seconds after you arrive) |
+| **Ctrl+Shift+N** | Next route: step through the different ways to your destination (see [Choosing a route](#choosing-a-route)) |
 | **Ctrl+Shift+M** | Full-screen world map (press again, or **Esc**, to close). **Click** a building, a map pin or any spot to go there. Drag it or use the arrow keys to look around, mouse wheel or **+ / -** to zoom, **Home** to jump back to you |
 | **Ctrl+Shift+L** | Pin names on the full-screen map on / off (the dots stay; it remembers your choice) |
 | **Ctrl+Shift+G** | Hide / show the panel |
@@ -124,6 +125,28 @@ need to memorise them. To change them, press S in the NWN GPS window (see [Setti
 your destination; a click anywhere else in an area sends you to that spot. The route appears on
 the map straight away, and the panel guides you as usual. A click that turns into a drag just
 moves the map.
+
+## Choosing a route
+When there's more than one way to your destination, the panel says which one you're on, like
+**"Route 1 of 4: on foot"**. Press **Ctrl+Shift+N** to switch to the next one; after the last it
+goes back to the first. Each press shows how the route travels (on foot, by ship, by portal), about
+how far you'd walk, how many areas it goes through, and which one is the shortest or longest walk.
+
+- **Route 1 is the one NWN GPS recommends.** It's usually the shortest, but it also counts loading
+  screens and steers clear of portals that don't always go to the same place, so another route can
+  be a slightly shorter walk.
+- The others run from short to long, up to five in all: the best way on foot, the best by ship and by
+  portal if there is one, and other ways that go through different areas. Routes that are nearly
+  the same, or absurdly long, aren't listed.
+- **Your choice sticks** as you travel, even if another way is shorter. If you wander off it, NWN
+  GPS picks it up again where it can, or goes back to the recommended route and tells you.
+  Choosing a new destination starts from route 1 again.
+- The numbers can change when you enter a new area, because the choices are worked out from where
+  you are now.
+- It only knows ways you (or friends whose maps you imported) have been, so more routes turn up as
+  you explore.
+
+The map window has a **Next route** button that does the same.
 
 ## Saved places
 Star the places you keep going back to (your home, a bank, a shop, a spot in the wilds) and get
@@ -161,7 +184,7 @@ its X turns it off again.
 - It shows the directions at the top and the world map below, following you. **Click** a place to
   go there (the in-game panel picks up the new destination too), **drag** to look around, use the
   mouse wheel or the **Zoom** buttons to zoom, and **Back to me** to follow you again. **Pin names**
-  turns the names on and off, **Always on top** keeps it above other windows.
+  turns the names on and off, **Next route** switches between the ways to your destination, **Always on top** keeps it above other windows.
 - **Where it opens:** the first time, it fills the biggest monitor the game isn't on, or, with a
   single monitor, opens as a window. Move and resize it like any window; it remembers. If that
   monitor isn't connected next time, it picks again.

@@ -182,10 +182,11 @@ def directions_bar(img, g, search_key):
         tick(d, x + 16, BAR / 2, 16, ROUTE, scale=1)
         x += 56
     room = W - x - 24
-    _text(d, (x, BAR / 2 - (12 if g.line2 else 0)), fit(d, f"{g.dest_name}: {g.line1}", 11, room), 11,
+    below = "  ·  ".join(s for s in (g.route if g.status == "NAV" else "", g.line2) if s)
+    _text(d, (x, BAR / 2 - (12 if below else 0)), fit(d, f"{g.dest_name}: {g.line1}", 11, room), 11,
           GOLD if g.status == "NO_ROUTE" else FG, anchor="lm")
-    if g.line2:
-        _text(d, (x, BAR / 2 + 18), fit(d, g.line2, 9, room), 9, DIM, anchor="lm")
+    if below:
+        _text(d, (x, BAR / 2 + 18), fit(d, below, 9, room), 9, DIM, anchor="lm")
 
 
 def fit(d, text, size, width, bold=False):
@@ -292,6 +293,11 @@ class Worker(threading.Thread):
                 self.fm.zoom(args[0])
             elif kind == "home":
                 self.fm.reset_view()
+            elif kind == "route":
+                if self.nav:
+                    self.nav.next_route()
+                else:
+                    self.frames_msg("Choose a destination first")
             elif kind == "labels":
                 self.pin_labels = self.fm.pin_labels = not self.fm.pin_labels
             elif kind == "click":
@@ -346,13 +352,16 @@ class Worker(threading.Thread):
             self.paths.set_area(snap.area, layout, self.nwsync_host)
             self.area_img = maps.area_image(self.maps, self.store, self.session.mem, snap, log, layout=layout)
         g = self.nav.update(snap) if self.nav else None
+        said = self.nav.pop_said() if self.nav else None
+        if said:
+            self.frames_msg(said)
         data = self.fm.refresh()
         key = ("map", size, data, self.store.places_version(), self.fm.view_key(), self.fm.pin_labels, snap.area, self.search_key,
                tuple(round(v * 2) for v in snap.pos[:2]) if snap.pos else None,
                tuple(round(v, 1) for v in snap.facing[:2]) if snap.facing else None,
                tuple((k, round(x * 2), round(y * 2)) for k, x, y in getattr(snap, "party", None) or ()),
                getattr(snap, "nodes", None) or (),
-               (g.status, g.line1, g.line2, round(g.distance or 0), g.target, len(g.path or ())) if g else None)
+               (g.status, g.line1, g.line2, g.route, round(g.distance or 0), g.target, len(g.path or ())) if g else None)
 
         def draw():
             img = Image.new("RGBA", size, BG)
@@ -395,7 +404,7 @@ class MapWindow:
         bar = ttk.Frame(self.root, padding=(8, 6))
         bar.pack(side="top", fill="x")
         for text, msg in (("Back to me", ("home",)), ("Zoom in  +", ("zoom", 1)), ("Zoom out  -", ("zoom", -1)),
-                          ("Pin names", ("labels",))):
+                          ("Pin names", ("labels",)), ("Next route", ("route",))):
             ttk.Button(bar, text=text, style="Map.TButton", command=lambda m=msg: self.send(*m)).pack(
                 side="left", padx=(0, 6))
         self.on_top = tk.BooleanVar(value=bool(load_geometry().get("on_top")))

@@ -17,6 +17,7 @@ REPLAN_EVERY = 3.0     # seconds
 DOORS_EVERY = 2.0      # seconds between looks for doors the recorder has added
 SWITCH_MIN, SWITCH_SHARE = 20.0, 0.10   # a new route must be this much shorter (metres, share) to switch to it
 SHARE_EVERY = 5.0      # seconds between rewrites of the shared route, so others can tell it's live
+OPTIONS_KEEP = 20.0    # seconds the list of routes to choose from is kept while you step through it
 SHARE_STALE = 15.0     # a shared route older than this is from a GPS that has stopped
 FILL_AREAS = 200       # areas (nearest first) whose walking distances are worked out in the background
 
@@ -55,6 +56,7 @@ class Guidance:
     step: int = 0
     steps: int = 0
     route_exits: list = field(default_factory=list)   # exits in the current area that are on the route
+    route: str = ""                  # which of the routes there this is ("Route 2 of 4: by ship")
     path: list = None                # the way on foot to target: [(x, y), ...] from you (None: straight line)
 
 
@@ -70,14 +72,94 @@ class Navigator:
         self.plan, self.plan_area, self.plan_t = None, None, 0.0
         self.lead, self.follow = lead, follow
         self._shared_last, self._shared_t, self._follow_m = None, 0.0, None
+        # choosing between routes (next_route): the style picked (None: the best one), and the
+        # routes on offer from the area you're in
+        self.choice, self.options, self.note, self.said = None, [], "", None
+        self._options_key, self._options_t, self._ask, self._live = None, 0.0, False, False
+        self._asked_m = self._ask_time()     # (a request from before we started isn't for us)
 
     # ---- one route for every window ------------------------------------------------------------------
     def _share_key(self):
         return [self.dest["area"], self.dest["name"], *(self.goal_xy or (None, None))]
 
+    # ---- choosing between routes -----------------------------------------------------------------------
+    def next_route(self):
+        """Switch to the next route to this destination, from the next update() on. What it switched
+        to is then in `said` (take it with pop_said). In the map window this asks the panel."""
+        self._ask = True
+
+    def pop_said(self):
+        said, self.said = self.said, None
+        return said
+
+    def _ask_time(self):
+        """When the map window last asked the panel for the next route (None: never)."""
+        try:
+            return os.stat(f"{self.lead}.next").st_mtime_ns if self.lead else None
+        except OSError:
+            return None
+
+    def _list_routes(self, snap, index, walk):
+        """Work out self.options for where you are; the route you're on is always one of them."""
+        self._options_key, self._options_t = (snap.area, self._graph_version), time.time()
+        if not self.plan:                    # you're there, or there's no way
+            self.options = []
+            return
+        pos = snap.pos[:2]
+        found = R.alternatives(index, snap.area, pos, self.dest["area"], self.goal_xy, walk,
+                               best=None if self.choice else self.plan)
+        if R.way(self.plan) not in [R.way(steps) for _, steps in found]:
+            def cost(o):
+                return R.route_cost(o[1], snap.area, pos, self.goal_xy, walk)
+            found = found[:1] + sorted(found[1:] + [(self.choice or "best", self.plan)], key=cost)
+        self.options = [(style, steps, R.route_metres(steps, snap.area, pos, self.goal_xy, walk))
+                        for style, steps in found]
+
+    def _on_route(self):
+        """Index in self.options of the route you're on (None if it isn't there)."""
+        here = R.way(self.plan or ())
+        return next((i for i, o in enumerate(self.options) if R.way(o[1]) == here), None)
+
+    def _cycle(self, snap):
+        """Take the next of the routes on offer."""
+        index, walk = self._graph(), self._walk if self.paths else None
+        if self._options_key != (snap.area, self._graph_version) or time.time() - self._options_t > OPTIONS_KEEP:
+            self._list_routes(snap, index, walk)
+        self._options_t = time.time()
+        if len(self.options) < 2:
+            self.said = "No other route known yet" if self.plan else "No route to choose from here"
+            return
+        i = ((self._on_route() or 0) + 1) % len(self.options)
+        style, steps, metres = self.options[i]
+        self.choice = None if i == 0 else style
+        self._took(snap, index, steps, f" (route {i + 1} of {len(self.options)}, chosen)")
+        lengths = [o[2] for o in self.options]
+        extra = ", the shortest walk" if metres == min(lengths) else ", the longest walk" if metres == max(lengths) else ""
+        n = len(steps)
+        about = f"{metres / 1000:.1f} km" if metres >= 1000 else f"{round(metres, -1):.0f} m"
+        self.said = f"{self.note}, about {about} through {n} area{'s' * (n != 1)}{extra}"
+
+    def _chosen(self, snap, index, walk):
+        """The route you chose, from where you are now. None once it can't be followed any more."""
+        if self.choice == "land":
+            if self._overland is None:
+                self._overland = R.overland(index)
+            return self._best(snap, self._overland, walk)
+        kept = self._carried_on(snap, index)
+        if kept is not None:
+            return kept
+        old = self.plan or []
+        for i, t in enumerate(old):          # strayed from it, and came out further along it
+            if t["to_area"] == snap.area and all(e in index.get(e["from_area"], ()) for e in old[i + 1:]):
+                return old[i + 1:]
+        if self.choice in ("ship", "magic") and any(t.get(self.choice) for t in old):
+            return R.plan(None, snap.area, snap.pos[:2], self.dest["area"], self.goal_xy, index=index, walk=walk,
+                          need=self.choice)
+        return None
+
     def _share(self):
         """Write our route for the other window (only when it changed, or now and then)."""
-        rec = {"dest": self._share_key(), "area": self.plan_area,
+        rec = {"dest": self._share_key(), "area": self.plan_area, "route": self.note,
                "plan": None if self.plan is None else [[t.get("id"), bool(t.get("assumed"))] for t in self.plan]}
         now = time.time()
         if rec == self._shared_last and now - self._shared_t < SHARE_EVERY:
@@ -118,6 +200,7 @@ class Navigator:
             if (rec["dest"] != self._share_key() or rec["area"] != snap.area
                     or not 0 <= time.time() - rec["t"] < SHARE_STALE):
                 return False, None
+            self.note = str(rec.get("route") or "")
             if rec["plan"] is None:
                 return True, None
             out, area = [], snap.area
@@ -134,7 +217,7 @@ class Navigator:
         version = self.store.links_version()
         if version != getattr(self, "_graph_version", None):
             self._graph_index = R.edge_index(self.store.transitions(), places=self.store.exit_places())
-            self._graph_version = version
+            self._graph_version, self._overland = version, None
             arrivals = {}
             for edges in self._graph_index.values():
                 for t in edges:
@@ -210,10 +293,24 @@ class Navigator:
     def _replan(self, snap):
         index = self._graph()
         walk = self._walk if self.paths else None
-        live, shared = self._followed(snap, index)
-        if live:
+        self._live, shared = self._followed(snap, index)
+        if self._live:
+            self.choice, self.options = None, []
             self._took(snap, index, shared, " (the panel's)")
             return
+        if snap.area == self.dest["area"]:
+            self.choice = None               # there: nothing left to choose
+        new = self._chosen(snap, index, walk) if self.choice else None
+        if new is None:
+            if self.choice:
+                self.choice = None
+                self.said = "Off the route you chose: back to the best one"
+                self.plan = None
+            new = self._best(snap, index, walk)
+        self._took(snap, index, new)
+
+    def _best(self, snap, index, walk):
+        """The best route over the graph `index`, or the one you're on while that's about as good."""
         new = R.plan(None, snap.area, snap.pos[:2], self.dest["area"], self.goal_xy, index=index, walk=walk)
         old = self._carried_on(snap, index) if getattr(self, "_informed", False) else None
         if old and new and any(t["to_area"] == snap.area for t in old) \
@@ -226,7 +323,7 @@ class Navigator:
             c_old = R.route_cost(old, snap.area, pos, self.goal_xy, walk)
             if c_new is not None and c_old is not None and c_new > c_old - max(SWITCH_MIN, SWITCH_SHARE * c_old):
                 new = old
-        self._took(snap, index, new)
+        return new
 
     def _took(self, snap, index, new, whose=""):
         """Go by route `new` from here on (and tell the other window)."""
@@ -243,6 +340,13 @@ class Navigator:
         first = new[0] if new else None
         self._informed = (not self.paths or first is None
                           or self.paths.here_cost(snap.area, (first["from_x"], first["from_y"])) is not None)
+        if (self.lead or self.follow) and not self._live:
+            at = self._on_route() if new else 0
+            if (self._options_key != (snap.area, self._graph_version) or at is None or (at and not self.choice)):
+                self._list_routes(snap, index, self._walk if self.paths else None)
+            i = self._on_route() if new else None
+            self.note = (f"Route {i + 1} of {len(self.options)}: {R.how(new)}"
+                         if i is not None and len(self.options) > 1 else "")
         if self.lead:
             self._share()
         if self.paths:
@@ -263,6 +367,20 @@ class Navigator:
         if self.plan is None or snap.area != self.plan_area or self._follow_changed() \
                 or time.time() - self.plan_t > REPLAN_EVERY:
             self._replan(snap)
+        asked = self._ask_time()
+        if asked != self._asked_m:
+            self._asked_m, self._ask = asked, asked is not None
+        if self._ask:
+            self._ask = False
+            if self._live:                   # the panel leads: ask it, and follow
+                try:
+                    with open(f"{self.follow}.next", "w", encoding="utf-8") as f:
+                        f.write(str(time.time()))
+                except OSError:
+                    pass
+            else:
+                self._cycle(snap)
+        g.route = self.note
         x, y = snap.pos[:2]
         if self.plan is None:
             g.status, g.line1 = "NO_ROUTE", "No known route yet"

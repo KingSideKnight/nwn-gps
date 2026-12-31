@@ -347,7 +347,8 @@ LEGEND = [("Ctrl+Shift", [("F", "Search"), ("X", "Clear"), ("M", "Map"), ("G", "
 
 
 KEYTEXT = {"search": "Ctrl+Shift+F", "clear": "Ctrl+Shift+X", "map": "Ctrl+Shift+M", "hide": "Ctrl+Shift+G",
-           "export": "Ctrl+Shift+E", "import": "Ctrl+Shift+I", "labels": "Ctrl+Shift+L"}
+           "export": "Ctrl+Shift+E", "import": "Ctrl+Shift+I", "labels": "Ctrl+Shift+L",
+           "route": "Ctrl+Shift+N"}
 
 
 def set_legend(rows, keytext=None):
@@ -447,6 +448,8 @@ def _guidance(d, g):
             turn = "ahead" if abs(a) < 20 else ("behind" if abs(a) > 160 else
                                                  f"{'right' if a > 0 else 'left'} {abs(a):.0f}°")
         _text(d, 97, ARROW_Y + 12, f"{compass(g.bearing)}  ·  {turn}", 10, DIM)
+        if g.route:
+            _text(d, 97, ARROW_Y + 27, g.route, 8, ACCENT_RGBA)
     elif g.status == "ARRIVED":
         tick(d, W / 2, ARROW_Y, 16, ROUTE)
     _text(d, 14, 36, g.line1, 10, PIN if g.status == "NO_ROUTE" else FG, width=W - 28)
