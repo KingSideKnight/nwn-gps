@@ -28,6 +28,9 @@ an arrow, the distance on foot, the next step and a live map of the area. Works 
   and doorways instead of through walls and water, and the distance is how far it is on foot.
   Across areas, it routes through the doors and exits you've actually used, including portals
   between linked servers.
+- **Pick your route.** When there's more than one way there, press Ctrl+Shift+N to step through up
+  to five: on foot, by ship, by portal, or a longer way round. Each shows how far you'd walk and how
+  many areas it crosses, and your choice sticks as you travel.
 - **A live map in the panel**, drawn from the area's real tile art, with map pins, doors and your
   saved places. Drag it to look around.
 - **Your group on the map.** Party members in your area show as dots, and their summons and
@@ -127,7 +130,7 @@ Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or a
   `panel_drag_*`; `ingame.MapPan` glides it back on release). Clicks on the full map arrive as `EV_MAPCLICK`
   events and are hit-tested against what the last frame drew (`FullMap.pick_at`).
 - **Walking paths:** `walkmesh.py` lays out each tile's walkmesh (.wok, restype 2016; walkable
-  materials from surfacemat.2da) like the tile art into a 0.5 m grid, cached as `<map key>.walk2`
+  materials from surfacemat.2da) like the tile art into a 0.5 m grid, cached as `<map key>.walk3`
   beside the map PNGs. A step between neighbouring cells is closed where the ground between them is
   unwalkable or jumps in height (cliffs; tile height steps come from the .set). Placed objects are
   read live (`Session._props`), and the cells their .pwk covers are walked around
@@ -137,8 +140,9 @@ Unofficial fan-made tool, not affiliated with Wizards of the Coast, Beamdog or a
   mostly unreadable walkmeshes gets no grid (`tests/test_walkmesh.py`). For choosing routes,
   `walkmesh.distances` measures one point to all of an area's exits in a single search; `Paths`
   fills those tables in the background (areas on the route first, then nearest by hops, saved as
-  `<map key>.walkdist2`), `route.plan(walk=...)` uses them, and `Navigator` keeps the current route
-  unless another is at least 20 m / 10% shorter (`tests/test_walk_routes.py`). The panel shares its
+  `<map key>.walkdist3`), `route.plan(walk=...)` uses them, and `Navigator` keeps the current route
+  unless another is at least 20 m / 10% shorter (`tests/test_walk_routes.py`).
+  `route.alternatives` lists the other ways worth offering (`tests/test_route_choice.py`). The panel shares its
   route in `nav_route.json` and the map window follows it while it's live, so the two always agree
   (`tests/test_route_agree.py`). Long searches hand
   the GIL back every 512 cells: on Windows a waiting thread can otherwise lose a 15.6 ms timer tick
@@ -179,7 +183,7 @@ frame 115 ms (the first one 525 ms: it also builds the world map and scales the 
 
 ### Layout
 - `nwngps/` application (`__main__.py` entry point, `config.py` paths/settings)
-- `native/` the in-game DLL (C, ~600 lines, no third-party code)
+- `native/` the in-game DLL (C, ~800 lines, no third-party code)
 - `tests/` unit tests; `recon/` reverse-engineering tools and notes (`recon/FINDINGS.md`)
 
 ### Security
